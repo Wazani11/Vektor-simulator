@@ -1,12 +1,11 @@
-import random
-from datetime import datetime, timedelta, date, time
-
 import csv
 import heapq
 import math
 import os
+import random
 import re
 import smtplib
+from datetime import datetime, timedelta, date, time
 from email.message import EmailMessage
 
 import pandas as pd
@@ -17,14 +16,185 @@ import streamlit as st
 # Neighbourhood centres in Amman (lat, lon), cross-checked against Wikipedia / GeoNames-based sources.
 # Still approximate (neighbourhoods are areas, not points): good to ~0.5-1 km, not for street-level routing.
 ZONES = {
-    "عبدون": (31.9540, 35.8820),
-    "الشميساني": (31.9650, 35.9060),
-    "خلدا": (31.9920, 35.8400),
-    "الجبيهة": (32.0155, 35.8960),
-    "الصويفية": (31.9539, 35.8650),
-    "دابوق": (31.9910, 35.8250),
+    "Abdoun": (31.9540, 35.8820),
+    "Shmeisani": (31.9650, 35.9060),
+    "Khalda": (31.9920, 35.8400),
+    "Jubeiha": (32.0155, 35.8960),
+    "Sweifieh": (31.9539, 35.8650),
+    "Dabouq": (31.9910, 35.8250),
+}
+ZONE_NAMES = {  # (Arabic, English)
+    "Abdoun": ("عبدون", "Abdoun"), "Shmeisani": ("الشميساني", "Shmeisani"), "Khalda": ("خلدا", "Khalda"),
+    "Jubeiha": ("الجبيهة", "Jubeiha"), "Sweifieh": ("الصويفية", "Sweifieh"), "Dabouq": ("دابوق", "Dabouq"),
+}
+CURRENCIES = {"JOD": ("دينار أردني", "Jordanian dinar"), "SAR": ("ريال سعودي", "Saudi riyal"),
+              "USD": ("دولار أمريكي", "US dollar")}
+SECTORS = {  # id: (Arabic, English)
+    "logistics": ("لوجستيات وتوصيل طعام", "Logistics & food delivery"),
+    "restaurants": ("مطاعم وكلاود كتشن", "Restaurants & cloud kitchens"),
+    "hospital": ("مستشفى", "Hospital"),
+    "clinic": ("مركز طبي / عيادات", "Medical center / clinics"),
+    "other": ("قطاع آخر", "Other sector"),
 }
 CIRCUITY = 1.3  # straight-line -> estimated road distance
+
+# ---------- Translations: key -> (Arabic, English) ----------
+TXT = {
+    "subtitle": ("محاكاة أثر القرارات التشغيلية المثلى — بالأرقام وبافتراضات واضحة وقابلة للتعديل.",
+                 "Simulating the impact of optimal operational decisions — with real numbers and transparent, adjustable assumptions."),
+    "currency": ("اختر العملة", "Currency"),
+    "assump_h": ("### ⚙️ افتراضات النموذج", "### ⚙️ Model assumptions"),
+    "assump_note": ("كل الأرقام هون تقديرية وقابلة للتعديل حسب بيانات العميل الفعلية.",
+                    "All figures here are estimates; adjust them to the client's actual data."),
+    "sb_log": ("**اللوجستيات**", "**Logistics**"),
+    "eff_gain": ("توفير تكلفة التوصيل (%)", "Delivery cost savings (%)"),
+    "driver_save": ("توفير في عدد السائقين (%)", "Driver headcount savings (%)"),
+    "max_batch": ("أقصى عدد طلبات بالرحلة", "Max orders per trip"),
+    "batch_window": ("أقصى وقت انتظار للدمج (دقيقة)", "Max hold time for batching (min)"),
+    "merge_radius": ("نصف قطر الدمج (كم)", "Batching radius (km)"),
+    "speed": ("متوسط سرعة السائق (كم/س)", "Average driver speed (km/h)"),
+    "service_min": ("زمن التسليم لكل محطة (دقيقة)", "Handover time per stop (min)"),
+    "sla": ("SLA الموعود للتوصيل (دقيقة من لحظة الطلب)", "Promised delivery SLA (min from order time)"),
+    "n_sim": ("عدد الطلبات المتزامنة بالمحاكاة", "Simultaneous orders in simulation"),
+    "drivers": ("السائقين المتاحين للدفعة (وقت الذروة)", "Drivers available for the batch (peak time)"),
+    "kitchen": ("موقع المطبخ", "Kitchen location"),
+    "sb_med": ("**الطبي**", "**Healthcare**"),
+    "turnover_gap": ("وقت ضائع بين العمليات (%)", "Turnover gap between procedures (%)"),
+    "util_uplift": ("رفع الإشغال المتوقع (نقطة مئوية)", "Expected utilization uplift (percentage points)"),
+    "util_cap": ("سقف الإشغال الواقعي (%)", "Realistic utilization cap (%)"),
+    "sb_cost": ("**تكلفة Vektor**", "**Vektor pricing**"),
+    "setup_log": ("لوجستيات: تأسيس لمرة واحدة ({c})", "Logistics: one-time setup ({c})"),
+    "fee_log": ("لوجستيات: اشتراك شهري ({c})", "Logistics: monthly subscription ({c})"),
+    "setup_med": ("طبي (Enterprise): تأسيس لمرة واحدة ({c})", "Healthcare (Enterprise): one-time setup ({c})"),
+    "fee_med": ("طبي (Enterprise): اشتراك شهري ({c})", "Healthcare (Enterprise): monthly subscription ({c})"),
+    "ramp": ("أشهر التطبيق قبل بدء الأثر والاشتراك", "Implementation months before impact and fees start"),
+    "about": ("يتصل **Vektor** بأنظمة التشغيل (POS / ERP / HIS) ويطبّق خوارزميات بحوث العمليات لاقتراح القرار الأمثل.",
+              "**Vektor** connects to your operating systems (POS / ERP / HIS) and applies operations-research "
+              "algorithms to recommend the optimal decision."),
+    "debug": ("🔧 قنوات حفظ الـ leads: {ch}", "🔧 Lead storage channels: {ch}"),
+    "debug_none": ("لا شيء (CSV محلي فقط!)", "none (local CSV only!)"),
+    # logistics tab
+    "log_sub": ("تحسين أسطول التوصيل ودمج الطلبات (Smart Batching & Dispatch)",
+                "Delivery fleet optimization & smart order batching and dispatch"),
+    "daily_orders": ("عدد الطلبات اليومية", "Daily orders"),
+    "num_drivers": ("عدد السائقين في الأسطول", "Drivers in fleet"),
+    "cost_per_order": ("متوسط تكلفة التوصيل للطلب ({c})", "Average delivery cost per order ({c})"),
+    "late_rate": ("نسبة الطلبات المتأخرة حالياً (%)", "Current late-order rate (%)"),
+    "fin_h": ("### 📊 الأثر المالي والتشغيلي المتوقع", "### 📊 Expected financial & operational impact"),
+    "m_gross": ("التوفير الشهري (إجمالي)", "Monthly savings (gross)"),
+    "m_gross_d": ("{p}% كفاءة", "{p}% efficiency"),
+    "m_net": ("صافي التوفير الشهري", "Net monthly savings"),
+    "m_net_d": ("بعد اشتراك {fee}", "after {fee} subscription"),
+    "roi": ("ROI السنة الأولى", "First-year ROI"),
+    "payback": ("فترة الاسترداد", "Payback period"),
+    "payback_v": ("{x:.1f} شهر", "{x:.1f} months"),
+    "payback_none": ("غير محققة", "Not reached"),
+    "late_exp": ("نسبة التأخير المتوقعة (من المحاكاة)", "Expected late-order rate (from simulation)"),
+    "fleet_saved": ("توفير في طاقة الأسطول", "Fleet capacity saved"),
+    "fleet_saved_v": ("{n} سائق", "{n} drivers"),
+    "fleet_saved_d": ("نفس حجم الطلبات", "same order volume"),
+    "sim_h": ("### 🧠 محاكاة حية لتوزيع الطلبات المتزامنة", "### 🧠 Live simulation: dispatching simultaneous orders"),
+    "sim_btn": ("🔄 تشغيل محاكاة جديدة", "🔄 Run a new simulation"),
+    "sim_toast": ("تم احتساب توزيع جديد!", "New dispatch calculated!"),
+    "c_order": ("رقم الطلب", "Order"),
+    "c_zone": ("المنطقة", "Zone"),
+    "c_ready": ("جهوزية المطبخ (دقيقة)", "Kitchen ready (min)"),
+    "c_decision": ("قرار Vektor", "Vektor decision"),
+    "c_eta_trad": ("ETA تقليدي (د)", "Traditional ETA (min)"),
+    "c_eta_vek": ("ETA Vektor (د)", "Vektor ETA (min)"),
+    "c_sla": ("ضمن SLA", "Within SLA"),
+    "decision_v": ("⚡ رحلة #{t} · محطة {s}", "⚡ Trip #{t} · stop {s}"),
+    "g_trad": ("مسافة الأسطول (تقليدي)", "Fleet distance (traditional)"),
+    "g_vek": ("مسافة الأسطول (Vektor)", "Fleet distance (Vektor)"),
+    "km_v": ("{x:,.1f} كم", "{x:,.1f} km"),
+    "g_trips": ("عدد الرحلات", "Number of trips"),
+    "g_trips_v": ("{a} بدل {b}", "{a} instead of {b}"),
+    "g_eta": ("متوسط التسليم بعد الجهوزية", "Avg. delivery time after ready"),
+    "min_v": ("{x:.1f} د", "{x:.1f} min"),
+    "min_d": ("{x:+.1f} د", "{x:+.1f} min"),
+    "round_note": ("أرقام الجولة الحالية فقط. الأرقام الثابتة أدناه متوسط {runs} جولة عشوائية.",
+                   "The figures above are for the current round only. The stable figures below are the average of {runs} random rounds."),
+    "q_trad": ("الالتزام بـ SLA ({sla} د): تقليدي", "SLA compliance ({sla} min): traditional"),
+    "q_vek": ("الالتزام بـ SLA ({sla} د): Vektor", "SLA compliance ({sla} min): Vektor"),
+    "pts_d": ("{x:+.1f} نقطة", "{x:+.1f} pts"),
+    "q_km": ("توفير المسافة (متوسط)", "Distance savings (average)"),
+    "pitch": ("💬 صياغة العرض (محسوبة من المحاكاة، {n} طلب مقابل {d} سائق): توفير {km:.0%} من كيلومترات التوصيل، "
+              "مع التزام {v:.0%} من الطلبات بوعد {sla} دقيقة (التشغيل التقليدي: {t:.0%})، "
+              "وبأقصى انتظار {w} دقائق للدمج.",
+              "💬 Pitch wording (computed from the simulation, {n} orders vs {d} drivers): {km:.0%} fewer delivery "
+              "kilometers, with {v:.0%} of orders meeting the {sla}-minute promise (traditional operation: {t:.0%}), "
+              "and a maximum hold of {w} minutes for batching."),
+    "compare_note": ("للمقارنة: افتراض التوفير المالي بالقائمة الجانبية {e:.0%}.",
+                     "For comparison: the financial savings assumption in the sidebar is {e:.0%}."),
+    "queue_note": ("⏳ {r} رحلة مقابل {d} سائق: الرحلات الزائدة بتنتظر أول سائق بيرجع للمطبخ (التقليدي: {n} رحلة بنفس السائقين).",
+                   "⏳ {r} trips for {d} drivers: extra trips wait for the first driver to return to the kitchen "
+                   "(traditional: {n} trips with the same drivers)."),
+    "kitchen_name": ("المطبخ", "Kitchen"),
+    "kitchen_label": ("🍳 المطبخ", "🍳 Kitchen"),
+    "back_kitchen": ("عودة للمطبخ", "Back to kitchen"),
+    "trip_name": ("رحلة #{n}", "Trip #{n}"),
+    "hover": ("{o} · {z} · {e} د", "{o} · {z} · {e} min"),
+    "map_note": ("المسافات = خط مستقيم × 1.3 كتقدير للطرق، وخطوط الخريطة مستقيمة مش مسارات فعلية. "
+                 "الطابور مُنمذج: كل سائق لازم يرجع للمطبخ قبل ما ياخد رحلة جديدة.",
+                 "Distances = straight line × 1.3 as a road estimate; map lines are straight, not actual road paths. "
+                 "The queue is modeled: every driver must return to the kitchen before taking a new trip."),
+    "trips_exp": ("ملخص الرحلات", "Trip summary"),
+    "t_trip": ("رحلة", "Trip"),
+    "t_orders": ("عدد الطلبات", "Orders"),
+    "t_dist": ("المسافة (كم)", "Distance (km)"),
+    "t_wait": ("انتظار سائق (د)", "Driver wait (min)"),
+    "t_dur": ("المدة (دقيقة)", "Duration (min)"),
+    "download": ("⬇️ تنزيل الجدول (CSV)", "⬇️ Download table (CSV)"),
+    "sys": ("النظام", "System"),
+    "monthly_cost": ("التكلفة الشهرية", "Monthly cost"),
+    "sys_trad": ("التقليدي", "Traditional"),
+    "cost_title": ("التكلفة الشهرية ({c}) شامل اشتراك Vektor", "Monthly cost ({c}) including Vektor subscription"),
+    # health tab
+    "med_sub": ("جدولة غرف العمليات وتعظيم الإشغال (OR & Asset Optimization)",
+                "Operating-room scheduling & utilization maximization (OR & asset optimization)"),
+    "num_rooms": ("عدد غرف العمليات / الأجهزة", "Operating rooms / major devices"),
+    "op_hours": ("ساعات العمل اليومية للغرفة", "Daily operating hours per room"),
+    "no_show": ("نسبة الإلغاء / عدم الحضور (%)", "Cancellation / no-show rate (%)"),
+    "margin_hr": ("هامش الربح التشغيلي للساعة ({c})", "Operating contribution margin per hour ({c})"),
+    "med_h": ("### 📊 العائد المتوقع للمستشفى / المركز", "### 📊 Expected return for the hospital / center"),
+    "util_cur": ("الإشغال الحالي", "Current utilization"),
+    "util_cur_d": ("هدر في الساعات", "wasted hours"),
+    "util_opt": ("الإشغال مع Vektor", "Utilization with Vektor"),
+    "util_opt_d": ("+{d} نقطة", "+{d} pts"),
+    "extra_m": ("هامش ربح إضافي شهري", "Extra monthly margin"),
+    "extra_y": ("هامش ربح إضافي سنوي", "Extra annual margin"),
+    "net_after": ("صافي الشهري بعد الاشتراك", "Net monthly after subscription"),
+    "gantt_h": ("### 🗓️ محاكاة جدولة غرفة واحدة خلال شفت (مربوطة بالمدخلات)",
+                "### 🗓️ Single-room schedule simulation over one shift (linked to inputs)"),
+    "task_trad": ("تقليدي", "Traditional"),
+    "task_vek": ("مع Vektor", "With Vektor"),
+    "st_sched": ("عملية مجدولة", "Scheduled procedure"),
+    "st_waste": ("وقت ضائع / إلغاء مفاجئ", "Idle time / sudden cancellation"),
+    "st_sterile": ("تعقيم قياسي", "Standard sterilization"),
+    "st_added": ("عملية مضافة (Smart Overbooking)", "Added procedure (smart overbooking)"),
+    "gantt_title": ("استغلال الغرفة خلال {h} ساعات", "Room utilization over {h} hours"),
+    # lead form
+    "lead_h": ("## 📅 احجز ديمو مخصص", "## 📅 Book a custom demo"),
+    "lead_sub": ("خلّينا نشغّل Vektor على أرقامك الفعلية ونطلعلك دراسة جدوى واضحة.",
+                 "Let's run Vektor on your actual numbers and give you a clear feasibility study."),
+    "lead_sent": ("وصلنا طلبك، رح نتواصل معك قريباً. شكراً! 🙏",
+                  "We received your request and will contact you soon. Thank you! 🙏"),
+    "f_name": ("الاسم *", "Name *"),
+    "f_company": ("الشركة / المستشفى *", "Company / hospital *"),
+    "f_sector": ("القطاع *", "Sector *"),
+    "f_contact": ("واتساب أو إيميل *", "WhatsApp or email *"),
+    "f_contact_ph": ("+9627XXXXXXXX أو name@company.com", "+9627XXXXXXXX or name@company.com"),
+    "f_notes": ("شو أكبر تحدي تشغيلي عندك؟ (اختياري)", "What is your biggest operational challenge? (optional)"),
+    "f_consent": ("أوافق على التواصل معي بخصوص الديمو وتخزين بياناتي لهذا الغرض.",
+                  "I agree to be contacted about the demo and to my data being stored for that purpose."),
+    "f_submit": ("📩 احجز الديمو", "📩 Book the demo"),
+    "err_missing": ("عبّي الاسم والشركة ووسيلة التواصل.", "Please fill in your name, company and contact."),
+    "err_contact": ("وسيلة التواصل لازم تكون إيميل صحيح أو رقم واتساب.", "Contact must be a valid email or WhatsApp number."),
+    "err_consent": ("لازم توافق على التواصل عشان نكمل.", "Please agree to be contacted to continue."),
+    "disclaimer": ("⚠️ هاي محاكاة تقديرية مبنية على الافتراضات بالقائمة الجانبية، مش ضمان نتائج. النتائج الفعلية بتعتمد على بيانات العميل.",
+                   "⚠️ This is an estimated simulation based on the assumptions in the sidebar, not a guarantee of results. "
+                   "Actual results depend on the client's data."),
+}
 
 
 def haversine(a, b):
@@ -44,16 +214,34 @@ st.set_page_config(
     initial_sidebar_state="expanded",
 )
 
-# ---------- CSS (RTL + Enterprise look) ----------
-st.markdown("""
+# ---------- Language (default from ?lang=en|ar in the link) ----------
+_default_lang = 1 if str(st.query_params.get("lang", "ar")).lower() == "en" else 0
+with st.sidebar:
+    lang_choice = st.radio("🌐 Language / اللغة", ["العربية", "English"], index=_default_lang,
+                           horizontal=True, key="lang")
+LI = 0 if lang_choice == "العربية" else 1  # index into the (Arabic, English) pairs
+IS_AR = LI == 0
+
+
+def t(key, **kw):
+    s = TXT[key][LI]
+    return s.format(**kw) if kw else s
+
+
+def zn(zone_id):
+    return ZONE_NAMES[zone_id][LI]
+
+
+# ---------- CSS (RTL only for Arabic) ----------
+RTL_CSS = ".stApp {direction: rtl;} .stApp, .stMarkdown, label, p, h1, h2, h3, h4 {text-align: right;}" if IS_AR else ""
+st.markdown(f"""
 <style>
-    .stApp {direction: rtl;}
-    .stApp, .stMarkdown, label, p, h1, h2, h3, h4 {text-align: right;}
-    [data-testid="stDataFrame"], .js-plotly-plot {direction: ltr;}
-    .main-header {font-size: 2.5rem; font-weight: 800; color: #0F172A; margin-bottom: 0;}
-    .sub-header {font-size: 1.1rem; color: #475569; margin-bottom: 2rem;}
-    .stTabs [data-baseweb="tab-list"] {gap: 24px;}
-    .stTabs [data-baseweb="tab"] {font-size: 1.1rem; font-weight: 600;}
+    {RTL_CSS}
+    [data-testid="stDataFrame"], .js-plotly-plot {{direction: ltr;}}
+    .main-header {{font-size: 2.5rem; font-weight: 800; color: #0F172A; margin-bottom: 0;}}
+    .sub-header {{font-size: 1.1rem; color: #475569; margin-bottom: 2rem;}}
+    .stTabs [data-baseweb="tab-list"] {{gap: 24px;}}
+    .stTabs [data-baseweb="tab"] {{font-size: 1.1rem; font-weight: 600;}}
 </style>
 """, unsafe_allow_html=True)
 
@@ -61,55 +249,51 @@ st.markdown("""
 if "seed" not in st.session_state:
     st.session_state.seed = 42
 
-# ---------- Sidebar ----------
+# ---------- Sidebar (every widget has a key so values survive a language switch) ----------
 with st.sidebar:
     st.markdown("## ⚡ VEKTOR AI")
     st.caption("V-OS: Decision Intelligence Operating System")
     st.divider()
 
-    currency = st.selectbox("اختر العملة (Currency)", ["JOD (دينار أردني)", "SAR (ريال سعودي)", "USD ($)"])
-    curr = currency.split(" ")[0]
+    curr = st.selectbox(t("currency"), list(CURRENCIES), key="currency",
+                        format_func=lambda c: f"{c} ({CURRENCIES[c][LI]})")
 
     st.divider()
-    st.markdown("### ⚙️ افتراضات النموذج")
-    st.caption("كل الأرقام هون تقديرية وقابلة للتعديل حسب بيانات العميل الفعلية.")
+    st.markdown(t("assump_h"))
+    st.caption(t("assump_note"))
 
-    st.markdown("**اللوجستيات**")
-    eff_gain = st.slider("توفير تكلفة التوصيل (%)", 5, 40, 22) / 100
-    driver_save = st.slider("توفير في عدد السائقين (%)", 0, 40, 16) / 100
-    max_batch = st.slider("أقصى عدد طلبات بالرحلة", 1, 5, 2)
-    batch_window = st.slider("أقصى وقت انتظار للدمج (دقيقة)", 2, 15, 4)
-    merge_radius = st.slider("نصف قطر الدمج (كم)", 0.5, 6.0, 2.0, 0.5)
-    speed = st.slider("متوسط سرعة السائق (كم/س)", 15, 50, 25)
-    service_min = st.slider("زمن التسليم لكل محطة (دقيقة)", 1, 10, 3)
-    sla = st.slider("SLA الموعود للتوصيل (دقيقة من لحظة الطلب)", 20, 60, 35)
-    n_sim = st.slider("عدد الطلبات المتزامنة بالمحاكاة", 6, 40, 12)
-    drivers = st.slider("السائقين المتاحين للدفعة (وقت الذروة)", 1, 40, 5)
-    kitchen = st.selectbox("موقع المطبخ", list(ZONES), index=4, key="kitchen")
+    st.markdown(t("sb_log"))
+    eff_gain = st.slider(t("eff_gain"), 5, 40, 22, key="eff_gain") / 100
+    driver_save = st.slider(t("driver_save"), 0, 40, 16, key="driver_save") / 100
+    max_batch = st.slider(t("max_batch"), 1, 5, 2, key="max_batch")
+    batch_window = st.slider(t("batch_window"), 2, 15, 4, key="batch_window")
+    merge_radius = st.slider(t("merge_radius"), 0.5, 6.0, 2.0, 0.5, key="merge_radius")
+    speed = st.slider(t("speed"), 15, 50, 25, key="speed")
+    service_min = st.slider(t("service_min"), 1, 10, 3, key="service_min")
+    sla = st.slider(t("sla"), 20, 60, 35, key="sla")
+    n_sim = st.slider(t("n_sim"), 6, 40, 12, key="n_sim")
+    drivers = st.slider(t("drivers"), 1, 40, 5, key="drivers")
+    kitchen = st.selectbox(t("kitchen"), list(ZONES), index=4, key="kitchen", format_func=zn)
 
-    st.markdown("**الطبي**")
-    turnover_gap = st.slider("وقت ضائع بين العمليات (%)", 5, 25, 12)
-    util_uplift = st.slider("رفع الإشغال المتوقع (نقطة مئوية)", 5, 30, 12)
-    util_cap = st.slider("سقف الإشغال الواقعي (%)", 80, 98, 94)
+    st.markdown(t("sb_med"))
+    turnover_gap = st.slider(t("turnover_gap"), 5, 25, 12, key="turnover_gap")
+    util_uplift = st.slider(t("util_uplift"), 5, 30, 12, key="util_uplift")
+    util_cap = st.slider(t("util_cap"), 80, 98, 94, key="util_cap")
 
-    st.markdown("**تكلفة Vektor**")
-    setup_log = st.number_input(f"لوجستيات: تأسيس لمرة واحدة ({curr})", min_value=0, value=3000, step=500)
-    fee_log = st.number_input(f"لوجستيات: اشتراك شهري ({curr})", min_value=0, value=800, step=100)
-    setup_med = st.number_input(f"طبي (Enterprise): تأسيس لمرة واحدة ({curr})", min_value=0, value=6000, step=500)
-    fee_med = st.number_input(f"طبي (Enterprise): اشتراك شهري ({curr})", min_value=0, value=2500, step=100)
-    ramp_months = st.slider("أشهر التطبيق قبل بدء الأثر والاشتراك", 0, 6, 2)
+    st.markdown(t("sb_cost"))
+    setup_log = st.number_input(t("setup_log", c=curr), min_value=0, value=3000, step=500, key="setup_log")
+    fee_log = st.number_input(t("fee_log", c=curr), min_value=0, value=800, step=100, key="fee_log")
+    setup_med = st.number_input(t("setup_med", c=curr), min_value=0, value=6000, step=500, key="setup_med")
+    fee_med = st.number_input(t("fee_med", c=curr), min_value=0, value=2500, step=100, key="fee_med")
+    ramp_months = st.slider(t("ramp"), 0, 6, 2, key="ramp_months")
 
     st.divider()
-    st.info(
-        "يتصل **Vektor** بأنظمة التشغيل (POS / ERP / HIS) "
-        "ويطبّق خوارزميات بحوث العمليات لاقتراح القرار الأمثل."
-    )
-
+    st.info(t("about"))
 
 try:  # dev-only status line: set debug = true in secrets to see it
     if st.secrets.get("debug", False):
         _ch = [n for n, k in (("sheet", "leads"), ("email", "smtp")) if k in st.secrets]
-        st.sidebar.caption("🔧 قنوات حفظ الـ leads: " + (", ".join(_ch) if _ch else "لا شيء (CSV محلي فقط!)"))
+        st.sidebar.caption(t("debug", ch=", ".join(_ch) if _ch else t("debug_none")))
 except Exception:
     pass
 
@@ -126,7 +310,8 @@ def roi_block(gross_monthly: float, fee: float, setup: float):
 
 def core_sim(seed, n, kitchen, max_batch, batch_window, merge_radius, speed, service_min, drivers):
     """n simultaneous orders and a limited number of drivers: traditional vs Vektor.
-    Every driver must come back to the kitchen before taking the next trip (FIFO dispatch)."""
+    Every driver must come back to the kitchen before taking the next trip (FIFO dispatch).
+    Language-independent: returns raw numbers only."""
     rng = random.Random(seed)
     zone, pts, ready = [], [], []
     for _ in range(n):
@@ -165,26 +350,26 @@ def core_sim(seed, n, kitchen, max_batch, batch_window, merge_radius, speed, ser
     for k, b in enumerate(batches, 1):
         ready_at = max(ready[i] for i in b["idx"])
         depart = max(ready_at, heapq.heappop(free))
-        left, cur, t, dist, path = list(b["idx"]), kit, depart, 0.0, []
+        left, cur, tm, dist, path = list(b["idx"]), kit, depart, 0.0, []
         while left:
             j = min(left, key=lambda q: road_km(cur, pts[q]))
             leg = road_km(cur, pts[j])
             dist += leg
-            t += leg / speed * 60
-            eta_v[j] = round(t - ready[j], 1)
+            tm += leg / speed * 60
+            eta_v[j] = round(tm - ready[j], 1)
             trip_of[j], stop_of[j] = k, len(path) + 1
-            t += service_min
+            tm += service_min
             cur = pts[j]
             left.remove(j)
             path.append(j)
         back = road_km(cur, kit)
         dist += back
-        t += back / speed * 60
-        heapq.heappush(free, t)
+        tm += back / speed * 60
+        heapq.heappush(free, tm)
         vek_km += dist
         routes.append((k, path))
-        trip_rows.append({"رحلة": f"#{k}", "عدد الطلبات": len(path), "المسافة (كم)": round(dist, 1),
-                          "انتظار سائق (د)": round(depart - ready_at, 1), "المدة (دقيقة)": round(t - depart, 1)})
+        # (trip, orders, km, driver wait, duration)
+        trip_rows.append((k, len(path), round(dist, 1), round(depart - ready_at, 1), round(tm - depart, 1)))
     return dict(zone=zone, pts=pts, ready=ready, kit=kit, trip_of=trip_of, stop_of=stop_of, eta_v=eta_v,
                 routes=routes, trip_rows=trip_rows, vek_km=vek_km, trad_d=trad_d, trad_eta=trad_eta)
 
@@ -211,7 +396,7 @@ def mc_summary(n, kitchen, max_batch, batch_window, merge_radius, speed, service
 
 # ---------- Header ----------
 st.markdown('<p class="main-header">⚡ Vektor Decision Intelligence Simulator</p>', unsafe_allow_html=True)
-st.markdown('<p class="sub-header">محاكاة أثر القرارات التشغيلية المثلى — بالأرقام وبافتراضات واضحة وقابلة للتعديل.</p>', unsafe_allow_html=True)
+st.markdown(f'<p class="sub-header">{t("subtitle")}</p>', unsafe_allow_html=True)
 
 tab1, tab2 = st.tabs(["🚚 Vektor Logistics", "🏥 Vektor Health"])
 
@@ -219,17 +404,17 @@ tab1, tab2 = st.tabs(["🚚 Vektor Logistics", "🏥 Vektor Health"])
 # Logistics
 # =====================================================
 with tab1:
-    st.subheader("تحسين أسطول التوصيل ودمج الطلبات (Smart Batching & Dispatch)")
+    st.subheader(t("log_sub"))
 
     c1, c2, c3, c4 = st.columns(4)
     with c1:
-        daily_orders = st.number_input("عدد الطلبات اليومية", 50, 10000, 450, 50)
+        daily_orders = st.number_input(t("daily_orders"), 50, 10000, 450, 50, key="daily_orders")
     with c2:
-        num_drivers = st.number_input("عدد السائقين المتاحين", 5, 500, 25, 5)
+        num_drivers = st.number_input(t("num_drivers"), 5, 500, 25, 5, key="num_drivers")
     with c3:
-        cost_per_order = st.number_input(f"متوسط تكلفة التوصيل للطلب ({curr})", 0.5, 50.0, 1.5, 0.25)
+        cost_per_order = st.number_input(t("cost_per_order", c=curr), 0.5, 50.0, 1.5, 0.25, key="cost_per_order")
     with c4:
-        late_rate = st.slider("نسبة الطلبات المتأخرة حالياً (%)", 5, 45, 18)
+        late_rate = st.slider(t("late_rate"), 5, 45, 18, key="late_rate")
 
     new_cost = cost_per_order * (1 - eff_gain)
     monthly_savings = daily_orders * (cost_per_order - new_cost) * 30
@@ -240,22 +425,22 @@ with tab1:
     net_m, roi, payback = roi_block(monthly_savings, fee_log, setup_log)
 
     st.divider()
-    st.markdown("### 📊 الأثر المالي والتشغيلي المتوقع")
+    st.markdown(t("fin_h"))
     m1, m2, m3, m4 = st.columns(4)
-    m1.metric("التوفير الشهري (إجمالي)", f"{monthly_savings:,.0f} {curr}", f"{int(eff_gain*100)}% كفاءة")
-    m2.metric("صافي التوفير الشهري", f"{net_m:,.0f} {curr}", f"بعد اشتراك {fee_log:,.0f}")
-    m3.metric("ROI السنة الأولى", f"{roi:,.0f}%")
-    m4.metric("فترة الاسترداد", f"{payback:.1f} شهر" if payback else "غير محققة")
+    m1.metric(t("m_gross"), f"{monthly_savings:,.0f} {curr}", t("m_gross_d", p=int(eff_gain * 100)))
+    m2.metric(t("m_net"), f"{net_m:,.0f} {curr}", t("m_net_d", fee=f"{fee_log:,.0f}"))
+    m3.metric(t("roi"), f"{roi:,.0f}%")
+    m4.metric(t("payback"), t("payback_v", x=payback) if payback else t("payback_none"))
 
     m5, m6 = st.columns(2)
-    m5.metric("نسبة التأخير المتوقعة (من المحاكاة)", f"{new_late}%", f"{new_late - late_rate:+.1f}%", delta_color="inverse")
-    m6.metric("توفير في طاقة الأسطول", f"{saved_drivers} سائق", "نفس حجم الطلبات")
+    m5.metric(t("late_exp"), f"{new_late}%", f"{new_late - late_rate:+.1f}%", delta_color="inverse")
+    m6.metric(t("fleet_saved"), t("fleet_saved_v", n=saved_drivers), t("fleet_saved_d"))
 
     st.divider()
-    st.markdown("### 🧠 محاكاة حية لتوزيع الطلبات المتزامنة")
-    if st.button("🔄 تشغيل محاكاة جديدة"):
+    st.markdown(t("sim_h"))
+    if st.button(t("sim_btn")):
         st.session_state.seed = random.randint(1, 10_000)
-        st.toast("تم احتساب توزيع جديد!", icon="⚡")
+        st.toast(t("sim_toast"), icon="⚡")
 
     res = core_sim(st.session_state.seed, n_sim, kitchen, max_batch, batch_window, merge_radius, speed, service_min, drivers)
     kit, pts, ready, eta_v = res["kit"], res["pts"], res["ready"], res["eta_v"]
@@ -263,39 +448,38 @@ with tab1:
     trad_km = 2 * sum(trad_d)  # one driver per order, round trip
     km_save = 1 - vek_km / max(trad_km, 1e-9)
 
+    order_ids = [f"ORD-{101 + i}" for i in range(n_sim)]
+    c_order, c_zone, c_ready = t("c_order"), t("c_zone"), t("c_ready")
+    c_dec, c_et, c_ev, c_sla = t("c_decision"), t("c_eta_trad"), t("c_eta_vek"), t("c_sla")
     orders = pd.DataFrame({
-        "رقم الطلب": [f"ORD-{101 + i}" for i in range(n_sim)],
-        "المنطقة": res["zone"],
-        "جهوزية المطبخ (دقيقة)": ready,
-        "قرار Vektor": [f"⚡ رحلة #{res['trip_of'][i]} · محطة {res['stop_of'][i]}" for i in range(n_sim)],
-        "ETA تقليدي (د)": [round(x, 1) for x in res["trad_eta"]],
-        "ETA Vektor (د)": [eta_v[i] for i in range(n_sim)],
-        "ضمن SLA": ["✅" if ready[i] + eta_v[i] <= sla else "❌" for i in range(n_sim)],
+        c_order: order_ids,
+        c_zone: [zn(z) for z in res["zone"]],
+        c_ready: ready,
+        c_dec: [t("decision_v", t=res["trip_of"][i], s=res["stop_of"][i]) for i in range(n_sim)],
+        c_et: [round(x, 1) for x in res["trad_eta"]],
+        c_ev: [eta_v[i] for i in range(n_sim)],
+        c_sla: ["✅" if ready[i] + eta_v[i] <= sla else "❌" for i in range(n_sim)],
         "_t": [res["trip_of"][i] for i in range(n_sim)],
         "_s": [res["stop_of"][i] for i in range(n_sim)],
     })
     table = orders.sort_values(["_t", "_s"]).drop(columns=["_t", "_s"])
-    avg_trad, avg_vek = orders["ETA تقليدي (د)"].mean(), orders["ETA Vektor (د)"].mean()
+    avg_trad, avg_vek = orders[c_et].mean(), orders[c_ev].mean()
 
     g1, g2, g3, g4 = st.columns(4)
-    g1.metric("مسافة الأسطول (تقليدي)", f"{trad_km:,.1f} كم")
-    g2.metric("مسافة الأسطول (Vektor)", f"{vek_km:,.1f} كم", f"-{km_save:.0%}", delta_color="inverse")
-    g3.metric("عدد الرحلات", f"{len(routes)} بدل {n_sim}")
-    g4.metric("متوسط التسليم بعد الجهوزية", f"{avg_vek:.1f} د", f"{avg_vek - avg_trad:+.1f} د", delta_color="inverse")
-    st.caption("أرقام الجولة الحالية فقط. الأرقام الثابتة أدناه متوسط " + str(MC_RUNS) + " جولة عشوائية.")
+    g1.metric(t("g_trad"), t("km_v", x=trad_km))
+    g2.metric(t("g_vek"), t("km_v", x=vek_km), f"-{km_save:.0%}", delta_color="inverse")
+    g3.metric(t("g_trips"), t("g_trips_v", a=len(routes), b=n_sim))
+    g4.metric(t("g_eta"), t("min_v", x=avg_vek), t("min_d", x=avg_vek - avg_trad), delta_color="inverse")
+    st.caption(t("round_note", runs=MC_RUNS))
 
     q1, q2, q3 = st.columns(3)
-    q1.metric(f"الالتزام بـ SLA ({sla} د): تقليدي", f"{mc['sla_trad']:.0%}")
-    q2.metric(f"الالتزام بـ SLA ({sla} د): Vektor", f"{mc['sla_vek']:.0%}",
-              f"{(mc['sla_vek'] - mc['sla_trad']) * 100:+.1f} نقطة")
-    q3.metric("توفير المسافة (متوسط)", f"{mc['km_save']:.0%}")
-    st.info(f"💬 صياغة العرض (محسوبة من المحاكاة، {n_sim} طلب مقابل {drivers} سائق): توفير {mc['km_save']:.0%} من كيلومترات التوصيل، "
-            f"مع التزام {mc['sla_vek']:.0%} من الطلبات بوعد {sla} دقيقة "
-            f"(التشغيل التقليدي: {mc['sla_trad']:.0%})، وبأقصى انتظار {batch_window} دقائق للدمج.")
-    st.caption(f"للمقارنة: افتراض التوفير المالي بالقائمة الجانبية {eff_gain:.0%}.")
+    q1.metric(t("q_trad", sla=sla), f"{mc['sla_trad']:.0%}")
+    q2.metric(t("q_vek", sla=sla), f"{mc['sla_vek']:.0%}", t("pts_d", x=(mc["sla_vek"] - mc["sla_trad"]) * 100))
+    q3.metric(t("q_km"), f"{mc['km_save']:.0%}")
+    st.info(t("pitch", n=n_sim, d=drivers, km=mc["km_save"], v=mc["sla_vek"], sla=sla, t=mc["sla_trad"], w=batch_window))
+    st.caption(t("compare_note", e=eff_gain))
     if len(routes) > drivers:
-        st.caption(f"⏳ {len(routes)} رحلة مقابل {drivers} سائق: الرحلات الزائدة بتنتظر أول سائق بيرجع للمطبخ "
-                   f"(التقليدي: {n_sim} رحلة بنفس السائقين).")
+        st.caption(t("queue_note", r=len(routes), d=drivers, n=n_sim))
 
     # Map
     palette = px.colors.qualitative.Bold
@@ -303,15 +487,15 @@ with tab1:
     for n, path in routes:
         col = palette[(n - 1) % len(palette)]
         coords = [kit] + [pts[j] for j in path] + [kit]
-        labels = ["المطبخ"] + [f"{orders.at[j, 'رقم الطلب']} · {orders.at[j, 'المنطقة']} · {eta_v[j]} د"
-                               for j in path] + ["عودة للمطبخ"]
+        labels = [t("kitchen_name")] + [t("hover", o=order_ids[j], z=zn(res["zone"][j]), e=eta_v[j])
+                                        for j in path] + [t("back_kitchen")]
         fig_map.add_trace(go.Scattermap(
             lat=[c[0] for c in coords], lon=[c[1] for c in coords], mode="lines+markers",
             line=dict(width=3, color=col), marker=dict(size=9, color=col),
-            hovertext=labels, hoverinfo="text", name=f"رحلة #{n}"))
+            hovertext=labels, hoverinfo="text", name=t("trip_name", n=n)))
     fig_map.add_trace(go.Scattermap(
         lat=[kit[0]], lon=[kit[1]], mode="markers+text", marker=dict(size=18, color="#0F172A"),
-        text=["🍳 المطبخ"], textposition="top right", hoverinfo="skip", name="المطبخ"))
+        text=[t("kitchen_label")], textposition="top right", hoverinfo="skip", name=t("kitchen_name")))
     all_lat = [p[0] for p in pts] + [kit[0]]
     all_lon = [p[1] for p in pts] + [kit[1]]
     fig_map.update_layout(
@@ -319,41 +503,41 @@ with tab1:
                  center=dict(lat=sum(all_lat) / len(all_lat), lon=sum(all_lon) / len(all_lon))),
         margin=dict(l=0, r=0, t=0, b=0), height=520, legend=dict(orientation="h"))
     st.plotly_chart(fig_map, width="stretch")
-    st.caption("المسافات = خط مستقيم × 1.3 كتقدير للطرق، وخطوط الخريطة مستقيمة مش مسارات فعلية. "
-               "الطابور مُنمذج: كل سائق لازم يرجع للمطبخ قبل ما ياخد رحلة جديدة.")
+    st.caption(t("map_note"))
 
     t_col, c_col = st.columns([3, 2])
     with t_col:
         st.dataframe(table, width="stretch", hide_index=True)
-        with st.expander("ملخص الرحلات"):
-            st.dataframe(pd.DataFrame(trip_rows), width="stretch", hide_index=True)
-        st.download_button("⬇️ تنزيل الجدول (CSV)", table.to_csv(index=False).encode("utf-8-sig"),
+        with st.expander(t("trips_exp")):
+            st.dataframe(pd.DataFrame(
+                [{t("t_trip"): f"#{r[0]}", t("t_orders"): r[1], t("t_dist"): r[2], t("t_wait"): r[3], t("t_dur"): r[4]}
+                 for r in trip_rows]), width="stretch", hide_index=True)
+        st.download_button(t("download"), table.to_csv(index=False).encode("utf-8-sig"),
                            "vektor_dispatch.csv", "text/csv")
     with c_col:
         comp = pd.DataFrame({
-            "النظام": ["التقليدي", "Vektor"],
-            "التكلفة الشهرية": [daily_orders * cost_per_order * 30, daily_orders * new_cost * 30 + fee_log],
+            t("sys"): [t("sys_trad"), "Vektor"],
+            t("monthly_cost"): [daily_orders * cost_per_order * 30, daily_orders * new_cost * 30 + fee_log],
         })
-        fig = px.bar(comp, x="النظام", y="التكلفة الشهرية", color="النظام",
-                     title=f"التكلفة الشهرية ({curr}) شامل اشتراك Vektor",
-                     color_discrete_sequence=["#94A3B8", "#2563EB"])
+        fig = px.bar(comp, x=t("sys"), y=t("monthly_cost"), color=t("sys"),
+                     title=t("cost_title", c=curr), color_discrete_sequence=["#94A3B8", "#2563EB"])
         st.plotly_chart(fig, width="stretch")
 
 # =====================================================
 # Health
 # =====================================================
 with tab2:
-    st.subheader("جدولة غرف العمليات وتعظيم الإشغال (OR & Asset Optimization)")
+    st.subheader(t("med_sub"))
 
     h1, h2, h3, h4 = st.columns(4)
     with h1:
-        num_rooms = st.number_input("عدد غرف العمليات / الأجهزة", 1, 50, 6, 1)
+        num_rooms = st.number_input(t("num_rooms"), 1, 50, 6, 1, key="num_rooms")
     with h2:
-        op_hours = st.number_input("ساعات العمل اليومية للغرفة", 4, 24, 10, 1)
+        op_hours = st.number_input(t("op_hours"), 4, 24, 10, 1, key="op_hours")
     with h3:
-        no_show = st.slider("نسبة الإلغاء / عدم الحضور (%)", 5, 35, 16)
+        no_show = st.slider(t("no_show"), 5, 35, 16, key="no_show")
     with h4:
-        margin_hr = st.number_input(f"هامش الربح التشغيلي للساعة ({curr})", 20, 2000, 120, 10)
+        margin_hr = st.number_input(t("margin_hr", c=curr), 20, 2000, 120, 10, key="margin_hr")
 
     cur_util = max(0, 100 - no_show - turnover_gap)
     opt_util = min(util_cap, cur_util + util_uplift)
@@ -365,61 +549,57 @@ with tab2:
     net_hm, roi_h, payback_h = roi_block(extra_m, fee_med, setup_med)
 
     st.divider()
-    st.markdown("### 📊 العائد المتوقع للمستشفى / المركز")
+    st.markdown(t("med_h"))
     a1, a2, a3, a4 = st.columns(4)
-    a1.metric("الإشغال الحالي", f"{cur_util}%", "هدر في الساعات", delta_color="off")
-    a2.metric("الإشغال مع Vektor", f"{opt_util}%", f"+{opt_util - cur_util} نقطة")
-    a3.metric("هامش ربح إضافي شهري", f"{extra_m:,.0f} {curr}")
-    a4.metric("هامش ربح إضافي سنوي", f"{extra_m * 12:,.0f} {curr}")
+    a1.metric(t("util_cur"), f"{cur_util}%", t("util_cur_d"), delta_color="off")
+    a2.metric(t("util_opt"), f"{opt_util}%", t("util_opt_d", d=opt_util - cur_util))
+    a3.metric(t("extra_m"), f"{extra_m:,.0f} {curr}")
+    a4.metric(t("extra_y"), f"{extra_m * 12:,.0f} {curr}")
 
     b1, b2, b3 = st.columns(3)
-    b1.metric("صافي الشهري بعد الاشتراك", f"{net_hm:,.0f} {curr}")
-    b2.metric("ROI السنة الأولى", f"{roi_h:,.0f}%")
-    b3.metric("فترة الاسترداد", f"{payback_h:.1f} شهر" if payback_h else "غير محققة")
+    b1.metric(t("net_after"), f"{net_hm:,.0f} {curr}")
+    b2.metric(t("roi"), f"{roi_h:,.0f}%")
+    b3.metric(t("payback"), t("payback_v", x=payback_h) if payback_h else t("payback_none"))
 
     st.divider()
-    st.markdown("### 🗓️ محاكاة جدولة غرفة واحدة خلال شفت (مربوطة بالمدخلات)")
+    st.markdown(t("gantt_h"))
 
     start = datetime.combine(date.today(), time(8, 0))
     H = float(op_hours)
     cur_busy = H * cur_util / 100
     opt_extra = H * (opt_util - cur_util) / 100
-    turn = H * turnover_gap / 100
     waste = max(0.0, H - cur_busy)
+    S_SCHED, S_WASTE, S_STER, S_ADD = t("st_sched"), t("st_waste"), t("st_sterile"), t("st_added")
 
     def seg(task, offset, hours, status):
         s = start + timedelta(hours=offset)
         return dict(Task=task, Start=s, Finish=s + timedelta(hours=max(hours, 0.01)), Status=status)
 
-    rows, t = [], 0.0
-    for hrs, st_ in [(cur_busy * 0.5, "عملية مجدولة"), (waste, "وقت ضائع / إلغاء مفاجئ"), (cur_busy * 0.5, "عملية مجدولة")]:
-        rows.append(seg("تقليدي", t, hrs, st_)); t += hrs
+    rows, tm = [], 0.0
+    for hrs, status in [(cur_busy * 0.5, S_SCHED), (waste, S_WASTE), (cur_busy * 0.5, S_SCHED)]:
+        rows.append(seg(t("task_trad"), tm, hrs, status))
+        tm += hrs
 
     # Sterilization fits only in the time left after all surgeries, so both bars end at H
     remaining = max(0.0, H - cur_busy - opt_extra)
-    t = 0.0
-    for hrs, st_ in [(cur_busy * 0.5, "عملية مجدولة"), (remaining / 2, "تعقيم قياسي"),
-                     (opt_extra, "عملية مضافة (Smart Overbooking)"), (remaining / 2, "تعقيم قياسي"),
-                     (cur_busy * 0.5, "عملية مجدولة")]:
-        rows.append(seg("مع Vektor", t, hrs, st_)); t += hrs
+    tm = 0.0
+    for hrs, status in [(cur_busy * 0.5, S_SCHED), (remaining / 2, S_STER), (opt_extra, S_ADD),
+                        (remaining / 2, S_STER), (cur_busy * 0.5, S_SCHED)]:
+        rows.append(seg(t("task_vek"), tm, hrs, status))
+        tm += hrs
 
     fig_g = px.timeline(
         pd.DataFrame(rows), x_start="Start", x_end="Finish", y="Task", color="Status",
-        title=f"استغلال الغرفة خلال {op_hours} ساعات",
-        color_discrete_map={
-            "عملية مجدولة": "#2563EB",
-            "وقت ضائع / إلغاء مفاجئ": "#EF4444",
-            "تعقيم قياسي": "#CBD5E1",
-            "عملية مضافة (Smart Overbooking)": "#10B981",
-        },
+        title=t("gantt_title", h=op_hours),
+        color_discrete_map={S_SCHED: "#2563EB", S_WASTE: "#EF4444", S_STER: "#CBD5E1", S_ADD: "#10B981"},
     )
     fig_g.update_yaxes(autorange="reversed")
     st.plotly_chart(fig_g, width="stretch")
 
 # =====================================================
-# Lead capture
+# Lead capture (stored values are always English + a Language column, so the sheet stays consistent)
 # =====================================================
-LEAD_FIELDS = ["الوقت", "الاسم", "الشركة", "القطاع", "التواصل", "ملاحظات", "ملخص المحاكاة"]
+LEAD_FIELDS = ["Time", "Name", "Company", "Sector", "Contact", "Notes", "Simulation summary", "Language"]
 EMAIL_RE = re.compile(r"[^@\s]+@[^@\s]+\.[^@\s]+")
 
 
@@ -463,10 +643,10 @@ def save_lead(lead: dict) -> list:
         if "smtp" in st.secrets:
             cfg = st.secrets["smtp"]
             msg = EmailMessage()
-            msg["Subject"] = "Vektor lead: " + " ".join(lead["الشركة"].split())[:80]
+            msg["Subject"] = "Vektor lead: " + " ".join(lead["Company"].split())[:80]
             msg["From"], msg["To"] = cfg["user"], cfg["to"]
-            if EMAIL_RE.fullmatch(lead["التواصل"].strip()):
-                msg["Reply-To"] = lead["التواصل"].strip()
+            if EMAIL_RE.fullmatch(lead["Contact"].strip()):
+                msg["Reply-To"] = lead["Contact"].strip()
             msg.set_content("\n".join(f"{k}: {lead[k]}" for k in LEAD_FIELDS))
             with smtplib.SMTP_SSL(cfg["host"], int(cfg.get("port", 465)), timeout=15) as s:
                 s.login(cfg["user"], cfg["password"])
@@ -478,37 +658,36 @@ def save_lead(lead: dict) -> list:
 
 
 st.divider()
-st.markdown("## 📅 احجز ديمو مخصص")
-st.caption("خلّينا نشغّل Vektor على أرقامك الفعلية ونطلعلك دراسة جدوى واضحة.")
+st.markdown(t("lead_h"))
+st.caption(t("lead_sub"))
 
 if st.session_state.get("lead_sent"):
-    st.success("وصلنا طلبك، رح نتواصل معك قريباً. شكراً! 🙏")
+    st.success(t("lead_sent"))
 else:
     with st.form("lead_form"):
         f1, f2 = st.columns(2)
-        name = f1.text_input("الاسم *", max_chars=80, key="lead_name")
-        company = f2.text_input("الشركة / المستشفى *", max_chars=120, key="lead_company")
-        sector = f1.selectbox("القطاع *", ["لوجستيات وتوصيل طعام", "مطاعم وكلاود كتشن", "مستشفى",
-                                           "مركز طبي / عيادات", "قطاع آخر"], key="lead_sector")
-        contact = f2.text_input("واتساب أو إيميل *", max_chars=120, key="lead_contact",
-                                placeholder="+9627XXXXXXXX أو name@company.com")
-        notes = st.text_area("شو أكبر تحدي تشغيلي عندك؟ (اختياري)", max_chars=500, key="lead_notes")
-        consent = st.checkbox("أوافق على التواصل معي بخصوص الديمو وتخزين بياناتي لهذا الغرض.", key="lead_consent")
-        submitted = st.form_submit_button("📩 احجز الديمو")
+        name = f1.text_input(t("f_name"), max_chars=80, key="lead_name")
+        company = f2.text_input(t("f_company"), max_chars=120, key="lead_company")
+        sector = f1.selectbox(t("f_sector"), list(SECTORS), key="lead_sector", format_func=lambda s: SECTORS[s][LI])
+        contact = f2.text_input(t("f_contact"), max_chars=120, key="lead_contact", placeholder=t("f_contact_ph"))
+        notes = st.text_area(t("f_notes"), max_chars=500, key="lead_notes")
+        consent = st.checkbox(t("f_consent"), key="lead_consent")
+        submitted = st.form_submit_button(t("f_submit"))
 
     if submitted:
         if not (name.strip() and company.strip() and contact.strip()):
-            st.error("عبّي الاسم والشركة ووسيلة التواصل.")
+            st.error(t("err_missing"))
         elif not valid_contact(contact):
-            st.error("وسيلة التواصل لازم تكون إيميل صحيح أو رقم واتساب.")
+            st.error(t("err_contact"))
         elif not consent:
-            st.error("لازم توافق على التواصل عشان نكمل.")
+            st.error(t("err_consent"))
         else:
             lead = {
-                "الوقت": datetime.now().strftime("%Y-%m-%d %H:%M"),
-                "الاسم": name, "الشركة": company, "القطاع": sector, "التواصل": contact, "ملاحظات": notes,
-                "ملخص المحاكاة": (f"لوجستيات: توفير شهري {monthly_savings:,.0f} {curr}, ROI {roi:,.0f}% | "
-                                  f"طبي: هامش إضافي شهري {extra_m:,.0f} {curr}, ROI {roi_h:,.0f}%"),
+                "Time": datetime.now().strftime("%Y-%m-%d %H:%M"),
+                "Name": name, "Company": company, "Sector": SECTORS[sector][1], "Contact": contact, "Notes": notes,
+                "Simulation summary": (f"Logistics: monthly savings {monthly_savings:,.0f} {curr}, ROI {roi:,.0f}% | "
+                                       f"Healthcare: extra monthly margin {extra_m:,.0f} {curr}, ROI {roi_h:,.0f}%"),
+                "Language": "ar" if IS_AR else "en",
             }
             channels = save_lead(lead)
             st.session_state.lead_sent = True
@@ -516,4 +695,4 @@ else:
                 print("[LEAD] WARNING: no remote channel succeeded, lead only in:", channels)
             st.rerun()
 
-st.caption("⚠️ هاي محاكاة تقديرية مبنية على الافتراضات بالقائمة الجانبية، مش ضمان نتائج. النتائج الفعلية بتعتمد على بيانات العميل.")
+st.caption(t("disclaimer"))
