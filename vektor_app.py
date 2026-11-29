@@ -1,5 +1,6 @@
 import csv
 import heapq
+import io
 import math
 import os
 import random
@@ -149,6 +150,50 @@ TXT = {
     "monthly_cost": ("التكلفة الشهرية", "Monthly cost"),
     "sys_trad": ("التقليدي", "Traditional"),
     "cost_title": ("التكلفة الشهرية ({c}) شامل اشتراك Vektor", "Monthly cost ({c}) including Vektor subscription"),
+    # upload mode
+    "data_mode": ("مصدر بيانات الطلبات", "Order data source"),
+    "mode_sim": ("🎲 محاكاة افتراضية", "🎲 Synthetic simulation"),
+    "mode_up": ("📂 رفع ملف طلبات فعلي (CSV / Excel)", "📂 Upload an actual orders file (CSV / Excel)"),
+    "up_help": ("الأعمدة المطلوبة: `zone` (اسم الحي) أو `lat` و`lon`. اختياري: `order_id` و`ready_min` "
+                "(دقائق من لحظة الطلب لحد جهوزية الأكل). التطبيق ما بيحفظ الملف.",
+                "Required columns: `zone` (area name) or `lat` and `lon`. Optional: `order_id` and `ready_min` "
+                "(minutes from order to food ready). The app does not save the file."),
+    "dl_tpl": ("📥 تنزيل قالب جاهز (CSV)", "📥 Download sample template (CSV)"),
+    "up_lbl": ("ملف الطلبات (CSV أو Excel)", "Orders file (CSV or Excel)"),
+    "up_prompt": ("ارفع ملف الطلبات لتشغيل الخوارزمية على بياناتك، أو ارجع للمحاكاة الافتراضية.",
+                  "Upload an orders file to run the algorithm on your data, or switch back to the synthetic simulation."),
+    "up_ok": ("تم تحميل {n} طلب وتشغيل الخوارزمية عليها.", "Loaded {n} orders and ran the optimization."),
+    "up_err_empty": ("الملف فاضي.", "The file is empty."),
+    "up_err_cols": ("ما لقينا أعمدة مناسبة: لازم `zone` أو (`lat` و`lon`).",
+                    "No usable columns: the file needs `zone` or (`lat` and `lon`)."),
+    "up_err_read": ("تعذّر قراءة الملف. تأكد إنه CSV أو XLSX سليم.",
+                    "Could not read the file. Make sure it is a valid CSV or XLSX."),
+    "up_err_xlsx": ("قراءة ملفات Excel بتحتاج مكتبة openpyxl وهي مش مثبتة على هالسيرفر. ارفع الملف بصيغة CSV.",
+                    "Reading Excel files needs the openpyxl package, which is not installed on this server. Please upload a CSV."),
+    "up_err_norows": ("ما في ولا صف فيه موقع صالح (حي معروف أو إحداثيات).",
+                      "No row has a usable location (known area or coordinates)."),
+    "up_dropped": ("تم استبعاد {n} طلب لأن موقعه غير معروف (حي غير معروف وبدون إحداثيات صالحة).",
+                   "{n} orders were excluded because their location is unknown (unrecognized area and no valid coordinates)."),
+    "up_zone_only": ("{n} طلب محدد بالحي فقط، فموقعه تقريبي حول مركز الحي. أضف lat/lon لدقة أعلى.",
+                     "{n} orders have an area only, so their location is approximate (around the area center). Add lat/lon for better accuracy."),
+    "up_truncated": ("الملف فيه {total} طلب، استخدمنا أول {max} فقط.", "The file has {total} orders; only the first {max} were used."),
+    "up_ready_def": ("وقت الجهوزية ناقص أو غير صالح لـ {n} طلب، فاستُخدمت القيمة {d} دقيقة.",
+                     "Ready time was missing or invalid for {n} orders; {d} min was used."),
+    "up_far": ("بعض الطلبات أبعد من 100 كم عن المطبخ. تأكد من الإحداثيات.",
+               "Some orders are more than 100 km from the kitchen. Check the coordinates."),
+    "up_few": ("مع {n} طلب فقط، كل طلب بيحرّك النسبة {p:.0f} نقطة، فالأرقام تقريبية. استخدم ملف أكبر (30+ طلب) لنتائج أوثق.",
+               "With only {n} orders, each order moves the percentage by {p:.0f} points, so the figures are rough. "
+               "Use a larger file (30+ orders) for more reliable results."),
+    "k_custom": ("موقع مطبخ مخصص (إحداثيات)", "Custom kitchen location (coordinates)"),
+    "k_lat": ("خط عرض المطبخ (lat)", "Kitchen latitude"),
+    "k_lon": ("خط طول المطبخ (lon)", "Kitchen longitude"),
+    "q_km_one": ("توفير المسافة", "Distance savings"),
+    "pitch_client": ("💬 صياغة العرض (على بيانات ملفك، {n} طلب مقابل {d} سائق): توفير {km:.0%} من كيلومترات التوصيل، "
+                     "مع التزام {v:.0%} من الطلبات بوعد {sla} دقيقة (التشغيل التقليدي: {t:.0%})، "
+                     "وبأقصى انتظار {w} دقائق للدمج.",
+                     "💬 Pitch wording (on your uploaded file, {n} orders vs {d} drivers): {km:.0%} fewer delivery "
+                     "kilometers, with {v:.0%} of orders meeting the {sla}-minute promise (traditional operation: {t:.0%}), "
+                     "and a maximum hold of {w} minutes for batching."),
     # health tab
     "med_sub": ("جدولة غرف العمليات وتعظيم الإشغال (OR & Asset Optimization)",
                 "Operating-room scheduling & utilization maximization (OR & asset optimization)"),
@@ -221,6 +266,7 @@ with st.sidebar:
                            horizontal=True, key="lang")
 LI = 0 if lang_choice == "العربية" else 1  # index into the (Arabic, English) pairs
 IS_AR = LI == 0
+st.query_params["lang"] = "ar" if IS_AR else "en"  # shareable link keeps the language
 
 
 def t(key, **kw):
@@ -308,19 +354,11 @@ def roi_block(gross_monthly: float, fee: float, setup: float):
     return net_monthly, roi, payback
 
 
-def core_sim(seed, n, kitchen, max_batch, batch_window, merge_radius, speed, service_min, drivers):
-    """n simultaneous orders and a limited number of drivers: traditional vs Vektor.
+def run_engine(order_ids, zone, pts, ready, kit, max_batch, batch_window, merge_radius, speed, service_min, drivers):
+    """Orders (synthetic or uploaded) and a limited number of drivers: traditional vs Vektor.
     Every driver must come back to the kitchen before taking the next trip (FIFO dispatch).
     Language-independent: returns raw numbers only."""
-    rng = random.Random(seed)
-    zone, pts, ready = [], [], []
-    for _ in range(n):
-        z = rng.choice(list(ZONES))
-        lat0, lon0 = ZONES[z]
-        zone.append(z)
-        ready.append(rng.randint(8, 22))
-        pts.append((lat0 + rng.uniform(-0.004, 0.004), lon0 + rng.uniform(-0.004, 0.004)))
-    kit = ZONES[kitchen]
+    n = len(pts)
     trad_d = [road_km(kit, p) for p in pts]
 
     # Traditional: one order per trip, waits in the queue for the first driver to return
@@ -370,8 +408,22 @@ def core_sim(seed, n, kitchen, max_batch, batch_window, merge_radius, speed, ser
         routes.append((k, path))
         # (trip, orders, km, driver wait, duration)
         trip_rows.append((k, len(path), round(dist, 1), round(depart - ready_at, 1), round(tm - depart, 1)))
-    return dict(zone=zone, pts=pts, ready=ready, kit=kit, trip_of=trip_of, stop_of=stop_of, eta_v=eta_v,
-                routes=routes, trip_rows=trip_rows, vek_km=vek_km, trad_d=trad_d, trad_eta=trad_eta)
+    return dict(order_ids=order_ids, zone=zone, pts=pts, ready=ready, kit=kit, trip_of=trip_of, stop_of=stop_of,
+                eta_v=eta_v, routes=routes, trip_rows=trip_rows, vek_km=vek_km, trad_d=trad_d, trad_eta=trad_eta)
+
+
+def core_sim(seed, n, kitchen, max_batch, batch_window, merge_radius, speed, service_min, drivers):
+    """n synthetic simultaneous orders in the six Amman zones."""
+    rng = random.Random(seed)
+    zone, pts, ready = [], [], []
+    for _ in range(n):
+        z = rng.choice(list(ZONES))
+        lat0, lon0 = ZONES[z]
+        zone.append(z)
+        ready.append(rng.randint(8, 22))
+        pts.append((lat0 + rng.uniform(-0.004, 0.004), lon0 + rng.uniform(-0.004, 0.004)))
+    return run_engine([f"ORD-{101 + i}" for i in range(n)], zone, pts, ready, ZONES[kitchen],
+                      max_batch, batch_window, merge_radius, speed, service_min, drivers)
 
 
 MC_RUNS = 200
@@ -392,6 +444,217 @@ def mc_summary(n, kitchen, max_batch, batch_window, merge_radius, speed, service
             total += 1
     return dict(km_save=sum(ks) / len(ks), sla_trad=ok_t / total, sla_vek=ok_v / total,
                 eta_trad=eta_t / total, eta_vek=eta_v / total)
+
+
+# ---------- Upload helpers ----------
+ZONE_LOOKUP = {}
+for _zid, (_ar, _en) in ZONE_NAMES.items():
+    ZONE_LOOKUP[_ar] = _zid
+    ZONE_LOOKUP[_en.lower()] = _zid
+COL_ALIASES = {"order_id": ["order_id", "order", "id"], "zone": ["zone", "area"], "lat": ["lat", "latitude"],
+               "lon": ["lon", "lng", "long", "longitude"], "ready": ["ready_min", "ready"]}
+MAX_UPLOAD_ROWS = 1000
+READY_DEFAULT = 12
+SAMPLE_CSV = pd.DataFrame({
+    "order_id": [f"ORD-{201 + i}" for i in range(10)],
+    "zone": ["Abdoun", "Abdoun", "Khalda", "Dabouq", "Sweifieh", "Sweifieh", "Jubeiha", "Shmeisani", "Khalda", "Abdoun"],
+    "ready_min": [8, 9, 10, 11, 11, 12, 14, 15, 16, 18],
+    "lat": [31.954, 31.956, 31.992, 31.991, 31.953, 31.955, 32.015, 31.965, 31.990, 31.952],
+    "lon": [35.882, 35.885, 35.840, 35.825, 35.865, 35.868, 35.896, 35.906, 35.842, 35.880],
+}).to_csv(index=False).encode("utf-8-sig")
+
+
+def read_table(f):
+    """CSV (utf-8 or Windows-Arabic cp1256) or XLSX -> (DataFrame, error_key)."""
+    raw, name = f.getvalue(), f.name.lower()
+    if name.endswith(".csv"):
+        for enc in ("utf-8-sig", "cp1256", "latin-1"):
+            try:
+                return pd.read_csv(io.BytesIO(raw), encoding=enc), None
+            except UnicodeDecodeError:
+                continue
+            except Exception:
+                return None, "up_err_read"
+        return None, "up_err_read"
+    try:
+        return pd.read_excel(io.BytesIO(raw)), None
+    except ImportError:
+        return None, "up_err_xlsx"
+    except Exception:
+        return None, "up_err_read"
+
+
+def parse_orders(f, kit):
+    """-> (data, notes, error_key). Rows without a usable location are dropped, never invented."""
+    df, err = read_table(f)
+    if err:
+        return None, [], err
+    df.columns = [str(c).strip().lower() for c in df.columns]
+    if df.empty:
+        return None, [], "up_err_empty"
+
+    def col(name):
+        return next((a for a in COL_ALIASES[name] if a in df.columns), None)
+
+    c_id, c_zone, c_lat, c_lon, c_rdy = (col(k) for k in ("order_id", "zone", "lat", "lon", "ready"))
+    has_xy = bool(c_lat and c_lon)
+    if not (c_zone or has_xy):
+        return None, [], "up_err_cols"
+
+    notes = []
+    if len(df) > MAX_UPLOAD_ROWS:
+        notes.append(("warning", "up_truncated", dict(total=len(df), max=MAX_UPLOAD_ROWS)))
+        df = df.head(MAX_UPLOAD_ROWS)
+    df = df.reset_index(drop=True)
+
+    rng = random.Random(42)
+    ids, zones, pts, ready = [], [], [], []
+    dropped = zone_only = ready_bad = 0
+    for i in range(len(df)):
+        r = df.iloc[i]
+        zone_txt = str(r[c_zone]).strip() if c_zone and pd.notna(r[c_zone]) else ""
+        lat = lon = float("nan")
+        if has_xy:
+            lat, lon = pd.to_numeric(r[c_lat], errors="coerce"), pd.to_numeric(r[c_lon], errors="coerce")
+        if pd.notna(lat) and pd.notna(lon) and -90 <= lat <= 90 and -180 <= lon <= 180:
+            pt = (float(lat), float(lon))
+            label = ZONE_LOOKUP.get(zone_txt.lower(), zone_txt or "—")
+        elif zone_txt.lower() in ZONE_LOOKUP:
+            label = ZONE_LOOKUP[zone_txt.lower()]
+            lat0, lon0 = ZONES[label]
+            pt = (lat0 + rng.uniform(-0.004, 0.004), lon0 + rng.uniform(-0.004, 0.004))
+            zone_only += 1
+        else:
+            dropped += 1
+            continue
+        rv = pd.to_numeric(r[c_rdy], errors="coerce") if c_rdy else float("nan")
+        if pd.notna(rv) and 0 <= rv <= 600:
+            ready.append(int(round(rv)))
+        else:
+            ready.append(READY_DEFAULT)
+            ready_bad += 1
+        ids.append(str(r[c_id]).strip() if c_id and pd.notna(r[c_id]) else f"ORD-{101 + len(ids)}")
+        zones.append(label)
+        pts.append(pt)
+
+    if not pts:
+        return None, notes, "up_err_norows"
+    if dropped:
+        notes.append(("warning", "up_dropped", dict(n=dropped)))
+    if zone_only:
+        notes.append(("info", "up_zone_only", dict(n=zone_only)))
+    if ready_bad:
+        notes.append(("info", "up_ready_def", dict(n=ready_bad, d=READY_DEFAULT)))
+    if max(road_km(kit, p) for p in pts) > 100:
+        notes.append(("warning", "up_far", {}))
+    return dict(order_ids=ids, zone=zones, pts=pts, ready=ready), notes, None
+
+
+def upload_panel():
+    """File uploader + optional custom kitchen. Returns an engine result, or None if nothing usable yet."""
+    c_up, c_dl = st.columns([3, 1])
+    with c_up:
+        st.caption(t("up_help"))
+        f = st.file_uploader(t("up_lbl"), type=["csv", "xlsx"], key="orders_file")
+    with c_dl:
+        st.download_button(t("dl_tpl"), SAMPLE_CSV, "vektor_sample_orders.csv", "text/csv")
+    kit = ZONES[kitchen]
+    if st.checkbox(t("k_custom"), key="k_custom"):
+        k1, k2 = st.columns(2)
+        kit = (k1.number_input(t("k_lat"), -90.0, 90.0, float(kit[0]), 0.001, format="%.5f", key="k_lat"),
+               k2.number_input(t("k_lon"), -180.0, 180.0, float(kit[1]), 0.001, format="%.5f", key="k_lon"))
+    if f is None:
+        return None
+    parsed, notes, err = parse_orders(f, kit)
+    if err:
+        st.error(t(err))
+        return None
+    st.success(t("up_ok", n=len(parsed["pts"])))
+    for level, key, kw in notes:
+        (st.warning if level == "warning" else st.info)(t(key, **kw))
+    return run_engine(parsed["order_ids"], parsed["zone"], parsed["pts"], parsed["ready"], kit,
+                      max_batch, batch_window, merge_radius, speed, service_min, drivers)
+
+
+def show_results(res, upload):
+    """Metrics, pitch sentence, map and table for one engine result."""
+    n_o = len(res["pts"])
+    kit, pts, ready, eta_v = res["kit"], res["pts"], res["ready"], res["eta_v"]
+    routes, trip_rows, vek_km, trad_d = res["routes"], res["trip_rows"], res["vek_km"], res["trad_d"]
+    trad_km = 2 * sum(trad_d)  # one driver per order, round trip
+    km_save = 1 - vek_km / max(trad_km, 1e-9)
+    ids = res["order_ids"]
+    zlab = [zn(z) if z in ZONE_NAMES else z for z in res["zone"]]
+
+    c_order, c_zone, c_ready = t("c_order"), t("c_zone"), t("c_ready")
+    c_dec, c_et, c_ev, c_sla = t("c_decision"), t("c_eta_trad"), t("c_eta_vek"), t("c_sla")
+    orders = pd.DataFrame({
+        c_order: ids, c_zone: zlab, c_ready: ready,
+        c_dec: [t("decision_v", t=res["trip_of"][i], s=res["stop_of"][i]) for i in range(n_o)],
+        c_et: [round(x, 1) for x in res["trad_eta"]],
+        c_ev: [eta_v[i] for i in range(n_o)],
+        c_sla: ["✅" if ready[i] + eta_v[i] <= sla else "❌" for i in range(n_o)],
+        "_t": [res["trip_of"][i] for i in range(n_o)],
+        "_s": [res["stop_of"][i] for i in range(n_o)],
+    })
+    table = orders.sort_values(["_t", "_s"]).drop(columns=["_t", "_s"])
+    avg_trad, avg_vek = orders[c_et].mean(), orders[c_ev].mean()
+
+    g1, g2, g3, g4 = st.columns(4)
+    g1.metric(t("g_trad"), t("km_v", x=trad_km))
+    g2.metric(t("g_vek"), t("km_v", x=vek_km), f"-{km_save:.0%}", delta_color="inverse")
+    g3.metric(t("g_trips"), t("g_trips_v", a=len(routes), b=n_o))
+    g4.metric(t("g_eta"), t("min_v", x=avg_vek), t("min_d", x=avg_vek - avg_trad), delta_color="inverse")
+
+    if upload:  # the client's own file: single round, no Monte Carlo
+        s_t = sum(ready[i] + res["trad_eta"][i] <= sla for i in range(n_o)) / n_o
+        s_v = sum(ready[i] + eta_v[i] <= sla for i in range(n_o)) / n_o
+        km_one, km_label = km_save, t("q_km_one")
+        pitch = t("pitch_client", n=n_o, d=drivers, km=km_save, v=s_v, sla=sla, t=s_t, w=batch_window)
+        if n_o < 30:
+            st.caption(t("up_few", n=n_o, p=100 / n_o))
+    else:
+        s_t, s_v, km_one, km_label = mc["sla_trad"], mc["sla_vek"], mc["km_save"], t("q_km")
+        pitch = t("pitch", n=n_o, d=drivers, km=km_one, v=s_v, sla=sla, t=s_t, w=batch_window)
+        st.caption(t("round_note", runs=MC_RUNS))
+
+    q1, q2, q3 = st.columns(3)
+    q1.metric(t("q_trad", sla=sla), f"{s_t:.0%}")
+    q2.metric(t("q_vek", sla=sla), f"{s_v:.0%}", t("pts_d", x=(s_v - s_t) * 100))
+    q3.metric(km_label, f"{km_one:.0%}")
+    st.info(pitch)
+    st.caption(t("compare_note", e=eff_gain))
+    if len(routes) > drivers:
+        st.caption(t("queue_note", r=len(routes), d=drivers, n=n_o))
+
+    palette = px.colors.qualitative.Bold
+    fig_map = go.Figure()
+    for k, path in routes:
+        col = palette[(k - 1) % len(palette)]
+        coords = [kit] + [pts[j] for j in path] + [kit]
+        labels = [t("kitchen_name")] + [t("hover", o=ids[j], z=zlab[j], e=eta_v[j]) for j in path] + [t("back_kitchen")]
+        fig_map.add_trace(go.Scattermap(
+            lat=[c[0] for c in coords], lon=[c[1] for c in coords], mode="lines+markers",
+            line=dict(width=3, color=col), marker=dict(size=9, color=col),
+            hovertext=labels, hoverinfo="text", name=t("trip_name", n=k)))
+    fig_map.add_trace(go.Scattermap(
+        lat=[kit[0]], lon=[kit[1]], mode="markers+text", marker=dict(size=18, color="#0F172A"),
+        text=[t("kitchen_label")], textposition="top right", hoverinfo="skip", name=t("kitchen_name")))
+    all_lat = [p[0] for p in pts] + [kit[0]]
+    all_lon = [p[1] for p in pts] + [kit[1]]
+    fig_map.update_layout(
+        map=dict(style="open-street-map", zoom=10.5,
+                 center=dict(lat=sum(all_lat) / len(all_lat), lon=sum(all_lon) / len(all_lon))),
+        margin=dict(l=0, r=0, t=0, b=0), height=520, legend=dict(orientation="h"))
+    st.plotly_chart(fig_map, width="stretch")
+    st.caption(t("map_note"))
+
+    st.dataframe(table, width="stretch", hide_index=True)
+    with st.expander(t("trips_exp")):
+        st.dataframe(pd.DataFrame(
+            [{t("t_trip"): f"#{r[0]}", t("t_orders"): r[1], t("t_dist"): r[2], t("t_wait"): r[3], t("t_dur"): r[4]}
+             for r in trip_rows]), width="stretch", hide_index=True)
+    st.download_button(t("download"), table.to_csv(index=False).encode("utf-8-sig"), "vektor_dispatch.csv", "text/csv")
 
 
 # ---------- Header ----------
@@ -438,90 +701,29 @@ with tab1:
 
     st.divider()
     st.markdown(t("sim_h"))
-    if st.button(t("sim_btn")):
-        st.session_state.seed = random.randint(1, 10_000)
-        st.toast(t("sim_toast"), icon="⚡")
+    mode = st.radio(t("data_mode"), ["sim", "upload"], horizontal=True, key="data_mode",
+                    format_func=lambda m: t("mode_sim") if m == "sim" else t("mode_up"))
+    if mode == "sim":
+        if st.button(t("sim_btn")):
+            st.session_state.seed = random.randint(1, 10_000)
+            st.toast(t("sim_toast"), icon="⚡")
+        show_results(core_sim(st.session_state.seed, n_sim, kitchen, max_batch, batch_window, merge_radius,
+                              speed, service_min, drivers), upload=False)
+    else:
+        up_res = upload_panel()
+        if up_res is None:
+            st.info(t("up_prompt"))
+        else:
+            show_results(up_res, upload=True)
 
-    res = core_sim(st.session_state.seed, n_sim, kitchen, max_batch, batch_window, merge_radius, speed, service_min, drivers)
-    kit, pts, ready, eta_v = res["kit"], res["pts"], res["ready"], res["eta_v"]
-    routes, trip_rows, vek_km, trad_d = res["routes"], res["trip_rows"], res["vek_km"], res["trad_d"]
-    trad_km = 2 * sum(trad_d)  # one driver per order, round trip
-    km_save = 1 - vek_km / max(trad_km, 1e-9)
-
-    order_ids = [f"ORD-{101 + i}" for i in range(n_sim)]
-    c_order, c_zone, c_ready = t("c_order"), t("c_zone"), t("c_ready")
-    c_dec, c_et, c_ev, c_sla = t("c_decision"), t("c_eta_trad"), t("c_eta_vek"), t("c_sla")
-    orders = pd.DataFrame({
-        c_order: order_ids,
-        c_zone: [zn(z) for z in res["zone"]],
-        c_ready: ready,
-        c_dec: [t("decision_v", t=res["trip_of"][i], s=res["stop_of"][i]) for i in range(n_sim)],
-        c_et: [round(x, 1) for x in res["trad_eta"]],
-        c_ev: [eta_v[i] for i in range(n_sim)],
-        c_sla: ["✅" if ready[i] + eta_v[i] <= sla else "❌" for i in range(n_sim)],
-        "_t": [res["trip_of"][i] for i in range(n_sim)],
-        "_s": [res["stop_of"][i] for i in range(n_sim)],
+    st.divider()
+    comp = pd.DataFrame({
+        t("sys"): [t("sys_trad"), "Vektor"],
+        t("monthly_cost"): [daily_orders * cost_per_order * 30, daily_orders * new_cost * 30 + fee_log],
     })
-    table = orders.sort_values(["_t", "_s"]).drop(columns=["_t", "_s"])
-    avg_trad, avg_vek = orders[c_et].mean(), orders[c_ev].mean()
-
-    g1, g2, g3, g4 = st.columns(4)
-    g1.metric(t("g_trad"), t("km_v", x=trad_km))
-    g2.metric(t("g_vek"), t("km_v", x=vek_km), f"-{km_save:.0%}", delta_color="inverse")
-    g3.metric(t("g_trips"), t("g_trips_v", a=len(routes), b=n_sim))
-    g4.metric(t("g_eta"), t("min_v", x=avg_vek), t("min_d", x=avg_vek - avg_trad), delta_color="inverse")
-    st.caption(t("round_note", runs=MC_RUNS))
-
-    q1, q2, q3 = st.columns(3)
-    q1.metric(t("q_trad", sla=sla), f"{mc['sla_trad']:.0%}")
-    q2.metric(t("q_vek", sla=sla), f"{mc['sla_vek']:.0%}", t("pts_d", x=(mc["sla_vek"] - mc["sla_trad"]) * 100))
-    q3.metric(t("q_km"), f"{mc['km_save']:.0%}")
-    st.info(t("pitch", n=n_sim, d=drivers, km=mc["km_save"], v=mc["sla_vek"], sla=sla, t=mc["sla_trad"], w=batch_window))
-    st.caption(t("compare_note", e=eff_gain))
-    if len(routes) > drivers:
-        st.caption(t("queue_note", r=len(routes), d=drivers, n=n_sim))
-
-    # Map
-    palette = px.colors.qualitative.Bold
-    fig_map = go.Figure()
-    for n, path in routes:
-        col = palette[(n - 1) % len(palette)]
-        coords = [kit] + [pts[j] for j in path] + [kit]
-        labels = [t("kitchen_name")] + [t("hover", o=order_ids[j], z=zn(res["zone"][j]), e=eta_v[j])
-                                        for j in path] + [t("back_kitchen")]
-        fig_map.add_trace(go.Scattermap(
-            lat=[c[0] for c in coords], lon=[c[1] for c in coords], mode="lines+markers",
-            line=dict(width=3, color=col), marker=dict(size=9, color=col),
-            hovertext=labels, hoverinfo="text", name=t("trip_name", n=n)))
-    fig_map.add_trace(go.Scattermap(
-        lat=[kit[0]], lon=[kit[1]], mode="markers+text", marker=dict(size=18, color="#0F172A"),
-        text=[t("kitchen_label")], textposition="top right", hoverinfo="skip", name=t("kitchen_name")))
-    all_lat = [p[0] for p in pts] + [kit[0]]
-    all_lon = [p[1] for p in pts] + [kit[1]]
-    fig_map.update_layout(
-        map=dict(style="open-street-map", zoom=10.5,
-                 center=dict(lat=sum(all_lat) / len(all_lat), lon=sum(all_lon) / len(all_lon))),
-        margin=dict(l=0, r=0, t=0, b=0), height=520, legend=dict(orientation="h"))
-    st.plotly_chart(fig_map, width="stretch")
-    st.caption(t("map_note"))
-
-    t_col, c_col = st.columns([3, 2])
-    with t_col:
-        st.dataframe(table, width="stretch", hide_index=True)
-        with st.expander(t("trips_exp")):
-            st.dataframe(pd.DataFrame(
-                [{t("t_trip"): f"#{r[0]}", t("t_orders"): r[1], t("t_dist"): r[2], t("t_wait"): r[3], t("t_dur"): r[4]}
-                 for r in trip_rows]), width="stretch", hide_index=True)
-        st.download_button(t("download"), table.to_csv(index=False).encode("utf-8-sig"),
-                           "vektor_dispatch.csv", "text/csv")
-    with c_col:
-        comp = pd.DataFrame({
-            t("sys"): [t("sys_trad"), "Vektor"],
-            t("monthly_cost"): [daily_orders * cost_per_order * 30, daily_orders * new_cost * 30 + fee_log],
-        })
-        fig = px.bar(comp, x=t("sys"), y=t("monthly_cost"), color=t("sys"),
-                     title=t("cost_title", c=curr), color_discrete_sequence=["#94A3B8", "#2563EB"])
-        st.plotly_chart(fig, width="stretch")
+    fig = px.bar(comp, x=t("sys"), y=t("monthly_cost"), color=t("sys"),
+                 title=t("cost_title", c=curr), color_discrete_sequence=["#94A3B8", "#2563EB"])
+    st.plotly_chart(fig, width="stretch")
 
 # =====================================================
 # Health
@@ -599,7 +801,7 @@ with tab2:
 # =====================================================
 # Lead capture (stored values are always English + a Language column, so the sheet stays consistent)
 # =====================================================
-LEAD_FIELDS = ["Time", "Name", "Company", "Sector", "Contact", "Notes", "Simulation summary", "Language"]
+LEAD_FIELDS = ["الوقت", "الاسم", "الشركة", "القطاع", "التواصل", "ملاحظات", "ملخص المحاكاة", "اللغة"]
 EMAIL_RE = re.compile(r"[^@\s]+@[^@\s]+\.[^@\s]+")
 
 
@@ -643,10 +845,10 @@ def save_lead(lead: dict) -> list:
         if "smtp" in st.secrets:
             cfg = st.secrets["smtp"]
             msg = EmailMessage()
-            msg["Subject"] = "Vektor lead: " + " ".join(lead["Company"].split())[:80]
+            msg["Subject"] = "Vektor lead: " + " ".join(lead["الشركة"].split())[:80]
             msg["From"], msg["To"] = cfg["user"], cfg["to"]
-            if EMAIL_RE.fullmatch(lead["Contact"].strip()):
-                msg["Reply-To"] = lead["Contact"].strip()
+            if EMAIL_RE.fullmatch(lead["التواصل"].strip()):
+                msg["Reply-To"] = lead["التواصل"].strip()
             msg.set_content("\n".join(f"{k}: {lead[k]}" for k in LEAD_FIELDS))
             with smtplib.SMTP_SSL(cfg["host"], int(cfg.get("port", 465)), timeout=15) as s:
                 s.login(cfg["user"], cfg["password"])
@@ -683,11 +885,12 @@ else:
             st.error(t("err_consent"))
         else:
             lead = {
-                "Time": datetime.now().strftime("%Y-%m-%d %H:%M"),
-                "Name": name, "Company": company, "Sector": SECTORS[sector][1], "Contact": contact, "Notes": notes,
-                "Simulation summary": (f"Logistics: monthly savings {monthly_savings:,.0f} {curr}, ROI {roi:,.0f}% | "
-                                       f"Healthcare: extra monthly margin {extra_m:,.0f} {curr}, ROI {roi_h:,.0f}%"),
-                "Language": "ar" if IS_AR else "en",
+                "الوقت": datetime.now().strftime("%Y-%m-%d %H:%M"),
+                "الاسم": name, "الشركة": company, "القطاع": SECTORS[sector][1],  # sector always stored in English
+                "التواصل": contact, "ملاحظات": notes,
+                "ملخص المحاكاة": (f"Logistics: monthly savings {monthly_savings:,.0f} {curr}, ROI {roi:,.0f}% | "
+                                  f"Healthcare: extra monthly margin {extra_m:,.0f} {curr}, ROI {roi_h:,.0f}%"),
+                "اللغة": "ar" if IS_AR else "en",
             }
             channels = save_lead(lead)
             st.session_state.lead_sent = True
