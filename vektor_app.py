@@ -894,11 +894,26 @@ def save_lead(lead: dict) -> list:
     except Exception as e:
         print("[LEAD] csv failed:", e)
     try:
-        if "gcp_service_account" in st.secrets and "leads" in st.secrets:
-            import gspread
-            gc = gspread.service_account_from_dict(dict(st.secrets["gcp_service_account"]))
-            gc.open_by_url(st.secrets["leads"]["sheet_url"]).sheet1.append_row(row, value_input_option="RAW")
-            done.append("sheet")
+        import urllib.request
+        import urllib.parse
+        endpoint = st.secrets.get("leads", {}).get(
+            "endpoint",
+            "https://script.google.com/macros/s/AKfycbxyKSHtXFbHz1LWj0pW3CrW8wYsMIaPBhRpHvcDK1TPvFyx8lOp9AylrUmRpwAnIAak/exec",
+        )
+        payload = urllib.parse.urlencode({
+            "name": lead["الاسم"],
+            "company": lead["الشركة"],
+            "sector": lead["القطاع"],
+            "contact": lead["التواصل"],
+            "notes": lead["ملاحظات"],
+            "summary": lead["ملخص المحاكاة"],
+            "lang": lead["اللغة"],
+            "website": "",
+        }).encode("utf-8")
+        req = urllib.request.Request(endpoint, data=payload, method="POST")
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            if resp.status == 200:
+                done.append("sheet")
     except Exception as e:
         print("[LEAD] sheet failed:", e)
     try:
