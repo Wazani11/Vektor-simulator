@@ -1,0 +1,887 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl" class="scroll-smooth">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>VEKTOR AI | Decision Intelligence Operating System</title>
+    <meta name="description" content="Operations-research decision intelligence for delivery fleets, hospital operating rooms and school bus routing.">
+    <meta property="og:title" content="VEKTOR AI | Decision Intelligence">
+    <meta property="og:description" content="Run Vektor on your own orders file and see the impact in numbers.">
+    <meta property="og:type" content="website">
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ccircle cx='50' cy='50' r='50' fill='%236366F1'/%3E%3Cpath d='M27 29L50 74L73 29' stroke='white' stroke-width='10' stroke-linecap='round' stroke-linejoin='round' fill='none'/%3E%3C/svg%3E">
+
+    <!-- Tailwind via CDN: fine for launch; for production, compile it to a static CSS file (faster, no dev-only warning) -->
+    <script src="https://cdn.tailwindcss.com"></script>
+
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;500;600;700;800;900&family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
+
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        vektor: {
+                            primary: '#6366F1', primaryDark: '#4F46E5', cyan: '#0088E2',
+                            accent: '#10B981', accentDark: '#059669', ink: '#0F172A', paper: '#F9FAFB',
+                        }
+                    },
+                    fontFamily: {
+                        ar: ['Cairo', 'IBM Plex Sans Arabic', 'sans-serif'],
+                        en: ['Plus Jakarta Sans', 'Inter', 'sans-serif'],
+                    },
+                    boxShadow: {
+                        'soft': '0 10px 40px -10px rgba(15, 23, 42, 0.08)',
+                        'glow': '0 0 40px -10px rgba(99, 102, 241, 0.35)',
+                    }
+                }
+            }
+        }
+    </script>
+
+    <style>
+        body { background-color: #F9FAFB; color: #0F172A; overflow-x: hidden; }
+        [dir="rtl"] body { font-family: 'Cairo', 'IBM Plex Sans Arabic', sans-serif; }
+        [dir="ltr"] body { font-family: 'Plus Jakarta Sans', 'Inter', sans-serif; }
+        .brand-gradient-text { background: linear-gradient(135deg, #6366F1 0%, #0088E2 50%, #10B981 100%); -webkit-background-clip: text; -webkit-text-fill-color: transparent; }
+        .brand-gradient-bg { background: linear-gradient(135deg, #6366F1 0%, #0088E2 55%, #10B981 100%); }
+        .subtle-grid { background-size: 32px 32px; background-image: linear-gradient(to right, rgba(99,102,241,0.05) 1px, transparent 1px), linear-gradient(to bottom, rgba(99,102,241,0.05) 1px, transparent 1px); }
+        input[type=range] { -webkit-appearance: none; background: transparent; }
+        input[type=range]::-webkit-slider-runnable-track { height: 8px; border-radius: 999px; background: #E2E8F0; }
+        input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; height: 22px; width: 22px; border-radius: 50%; background: #6366F1; border: 3px solid #FFFFFF; box-shadow: 0 2px 8px rgba(99,102,241,0.45); margin-top: -7px; cursor: pointer; transition: transform 0.15s ease; }
+        input[type=range]::-webkit-slider-thumb:hover { transform: scale(1.12); }
+        input[type=range]::-moz-range-track { height: 8px; border-radius: 999px; background: #E2E8F0; }
+        input[type=range]::-moz-range-thumb { height: 18px; width: 18px; border-radius: 50%; background: #6366F1; border: 3px solid #FFFFFF; cursor: pointer; }
+        .hp-field { position: absolute; left: -9999px; width: 1px; height: 1px; overflow: hidden; }
+    </style>
+</head>
+<body class="antialiased selection:bg-vektor-primary selection:text-white">
+
+    <!-- 1. NAVBAR -->
+    <header class="sticky top-0 z-50 bg-white/85 backdrop-blur-md border-b border-slate-200/80 transition-all">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+            <div class="flex items-center justify-between h-20">
+                <a href="#" class="flex items-center gap-3 group focus:outline-none" dir="ltr">
+                    <svg class="w-10 h-10 transition-transform duration-300 group-hover:scale-105" viewBox="0 0 100 100" fill="none" xmlns="http://www.w3.org/2000/svg" aria-label="VEKTOR AI Icon">
+                        <defs>
+                            <linearGradient id="vektorNavGrad" x1="12" y1="82" x2="88" y2="18" gradientUnits="userSpaceOnUse">
+                                <stop offset="0%" stop-color="#6366F1"/><stop offset="45%" stop-color="#0088E2"/><stop offset="100%" stop-color="#10B981"/>
+                            </linearGradient>
+                        </defs>
+                        <path d="M22 26L46 74" stroke="url(#vektorNavGrad)" stroke-width="9" stroke-linecap="round"/>
+                        <path d="M35 24L51 56" stroke="url(#vektorNavGrad)" stroke-width="8" stroke-linecap="round" opacity="0.88"/>
+                        <path d="M54 74L78 26" stroke="url(#vektorNavGrad)" stroke-width="9" stroke-linecap="round"/>
+                        <circle cx="22" cy="24" r="8.5" fill="url(#vektorNavGrad)"/>
+                        <circle cx="50" cy="76" r="9.5" fill="url(#vektorNavGrad)" stroke="#FFFFFF" stroke-width="2.5"/>
+                        <circle cx="78" cy="24" r="8.5" fill="url(#vektorNavGrad)"/>
+                    </svg>
+                    <div class="flex flex-col">
+                        <span class="font-en font-extrabold text-xl tracking-tight text-vektor-ink leading-none">VEKTOR <span class="text-vektor-primary">AI</span></span>
+                        <span class="font-en text-[10px] font-semibold tracking-widest text-slate-400 uppercase mt-1">Decision OS</span>
+                    </div>
+                </a>
+
+                <nav class="hidden md:flex items-center gap-8 text-sm font-semibold text-slate-600">
+                    <a href="#solutions" class="hover:text-vektor-primary transition-colors" data-i18n="nav_solutions">القطاعات والحلول</a>
+                    <a href="#how-it-works" class="hover:text-vektor-primary transition-colors" data-i18n="nav_how">آلية العمل</a>
+                    <a href="#roi-calculator" class="hover:text-vektor-primary transition-colors" data-i18n="nav_roi">حاسبة العائد (ROI)</a>
+                    <a href="#book-demo" class="hover:text-vektor-primary transition-colors" data-i18n="nav_demo">احجز ديمو</a>
+                </nav>
+
+                <div class="flex items-center gap-3">
+                    <button id="langToggle" type="button" onclick="toggleLanguage()" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-xs font-bold text-vektor-ink transition-all cursor-pointer">
+                        <svg class="w-4 h-4 text-vektor-primary" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 12a9 9 0 01-9 9m9-9a9 9 0 00-9-9m9 9H3m9 9a9 9 0 01-9-9m9 9c1.657 0 3-4.03 3-9s-1.343-9-3-9m0 18c-1.657 0-3-4.03-3-9s1.343-9 3-9m-9 9a9 9 0 019-9"/></svg>
+                        <span id="langLabel">English</span>
+                    </button>
+                    <a id="navSimBtn" href="https://vektor-os.streamlit.app/?lang=ar" target="_blank" rel="noopener noreferrer" class="hidden sm:inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-vektor-primary hover:bg-vektor-primaryDark text-white text-sm font-bold shadow-sm hover:shadow-glow transition-all">
+                        <span data-i18n="nav_cta">تشغيل المحاكي الحي</span>
+                        <svg class="w-4 h-4 rtl:rotate-180" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" d="M13 7l5 5m0 0l-5 5m5-5H6"/></svg>
+                    </a>
+                    <button type="button" onclick="toggleMobileMenu()" class="md:hidden p-2 rounded-xl text-slate-600 hover:bg-slate-100" aria-label="Menu">
+                        <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16"/></svg>
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <div id="mobileMenu" class="hidden md:hidden border-t border-slate-200 bg-white px-4 pt-3 pb-5 space-y-2 shadow-lg">
+            <a href="#solutions" onclick="toggleMobileMenu()" class="block px-3 py-2.5 rounded-xl text-sm font-semibold text-slate-700 hover:bg-slate-50" data-i18n="nav_solutions">القطاعات والحلول</a>
+            <a href="#how-it-works" onclick="toggleMobileMenu()" class="block px-3 py-2.5 rounded-xl text-sm font-semibold text-slate-700 hover:bg-slate-50" data-i18n="nav_how">آلية العمل</a>
+            <a href="#roi-calculator" onclick="toggleMobileMenu()" class="block px-3 py-2.5 rounded-xl text-sm font-semibold text-slate-700 hover:bg-slate-50" data-i18n="nav_roi">حاسبة العائد (ROI)</a>
+            <a href="#book-demo" onclick="toggleMobileMenu()" class="block px-3 py-2.5 rounded-xl text-sm font-semibold text-slate-700 hover:bg-slate-50" data-i18n="nav_demo">احجز ديمو</a>
+            <a id="mobileSimBtn" href="https://vektor-os.streamlit.app/?lang=ar" target="_blank" rel="noopener noreferrer" class="block text-center mt-2 px-4 py-3 rounded-xl bg-vektor-primary text-white text-sm font-bold" data-i18n="nav_cta">تشغيل المحاكي الحي</a>
+        </div>
+    </header>
+
+    <!-- 2. HERO -->
+    <section class="relative pt-14 pb-20 lg:pt-20 lg:pb-28 subtle-grid border-b border-slate-200/70">
+        <div class="absolute inset-x-0 top-0 -z-10 transform-gpu overflow-hidden blur-3xl pointer-events-none" aria-hidden="true">
+            <div class="relative left-1/2 -translate-x-1/2 aspect-[1155/678] w-[42rem] bg-gradient-to-tr from-[#6366F1] to-[#10B981] opacity-15"></div>
+        </div>
+
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+            <div class="text-center max-w-4xl mx-auto">
+                <div class="inline-flex items-center gap-2.5 px-4 py-1.5 rounded-full bg-white border border-slate-200 shadow-xs mb-7">
+                    <span class="px-2 py-0.5 rounded-full bg-vektor-primary text-white text-[11px] font-bold tracking-wide uppercase">V-OS</span>
+                    <span class="text-xs sm:text-sm font-semibold text-slate-700" data-i18n="hero_badge">ذكاء القرارات التشغيلية للمؤسسات في الشرق الأوسط</span>
+                </div>
+
+                <h1 class="text-3xl sm:text-5xl lg:text-6xl font-extrabold text-vektor-ink tracking-tight leading-[1.18] mb-6">
+                    <span data-i18n="hero_title_1">قرارات تشغيلية أفضل</span>
+                    <span class="brand-gradient-text block sm:inline" data-i18n="hero_title_2">بخوارزميات بحوث العمليات</span>
+                </h1>
+
+                <p class="text-base sm:text-xl text-slate-600 leading-relaxed max-w-3xl mx-auto mb-10" data-i18n="hero_sub">
+                    ارفع ملف طلباتك (CSV / Excel) وشوف الأثر بالأرقام: كيلومترات أقل لأساطيل التوصيل، وإشغال أعلى لغرف العمليات. الربط مع أنظمتك (POS / ERP / HIS) بيتم حسب المشروع.
+                </p>
+
+                <div class="flex flex-col sm:flex-row items-center justify-center gap-4 mb-16">
+                    <a id="heroSimBtn" href="https://vektor-os.streamlit.app/?lang=ar" target="_blank" rel="noopener noreferrer" class="w-full sm:w-auto inline-flex items-center justify-center gap-2.5 px-8 py-4 rounded-2xl bg-vektor-primary hover:bg-vektor-primaryDark text-white text-base font-bold shadow-lg shadow-indigo-500/25 hover:shadow-glow transition-all">
+                        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" d="M13 10V3L4 14h7v7l9-11h-7z"/></svg>
+                        <span data-i18n="hero_cta_primary">جرّب المحاكي التفاعلي الآن</span>
+                    </a>
+                    <a href="#book-demo" class="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-8 py-4 rounded-2xl bg-white hover:bg-slate-50 text-vektor-ink border border-slate-300 text-base font-bold shadow-xs transition-all">
+                        <span data-i18n="hero_cta_secondary">احجز دراسة جدوى مخصصة</span>
+                    </a>
+                </div>
+            </div>
+
+            <div class="max-w-5xl mx-auto rounded-3xl p-2 sm:p-3 brand-gradient-bg shadow-2xl">
+                <div class="bg-white rounded-2xl overflow-hidden border border-slate-200/60">
+                    <div class="px-5 py-4 bg-slate-50/90 border-b border-slate-200/80 flex flex-col sm:flex-row items-center justify-between gap-4">
+                        <div class="flex items-center gap-3">
+                            <div class="flex items-center gap-1.5" dir="ltr">
+                                <span class="w-3 h-3 rounded-full bg-rose-400"></span><span class="w-3 h-3 rounded-full bg-amber-400"></span><span class="w-3 h-3 rounded-full bg-emerald-400"></span>
+                            </div>
+                            <span class="text-xs font-bold text-slate-500 tracking-wide uppercase" data-i18n="dash_header">نتائج المحاكي بالقيم الافتراضية</span>
+                        </div>
+                        <div class="inline-flex p-1 rounded-xl bg-slate-200/70 gap-1" role="tablist">
+                            <button type="button" onclick="switchHeroTab('logistics')" id="htab-logistics" class="px-3.5 py-1.5 rounded-lg text-xs font-bold bg-white text-vektor-ink shadow-xs transition-all cursor-pointer" data-i18n="tab_log">🚚 اللوجستيات والتوصيل</button>
+                            <button type="button" onclick="switchHeroTab('health')" id="htab-health" class="px-3.5 py-1.5 rounded-lg text-xs font-bold text-slate-600 hover:text-vektor-ink transition-all cursor-pointer" data-i18n="tab_med">🏥 المستشفيات</button>
+                            <button type="button" onclick="switchHeroTab('mobility')" id="htab-mobility" class="px-3.5 py-1.5 rounded-lg text-xs font-bold text-slate-600 hover:text-vektor-ink transition-all cursor-pointer" data-i18n="tab_bus">🚌 باصات المدارس</button>
+                        </div>
+                    </div>
+
+                    <div class="p-6 sm:p-8">
+                        <div class="grid grid-cols-1 md:grid-cols-3 gap-5 mb-4">
+                            <div class="p-5 rounded-2xl bg-vektor-paper border border-slate-200/80 flex flex-col justify-between">
+                                <span class="text-xs font-semibold text-slate-500 mb-2" id="kpi1-label"></span>
+                                <div class="flex items-baseline justify-between gap-2">
+                                    <span class="text-3xl sm:text-4xl font-extrabold text-vektor-ink" id="kpi1-val"></span>
+                                    <span class="px-2.5 py-1 rounded-lg bg-emerald-50 text-vektor-accent text-xs font-bold whitespace-nowrap" id="kpi1-badge"></span>
+                                </div>
+                            </div>
+                            <div class="p-5 rounded-2xl bg-vektor-paper border border-slate-200/80 flex flex-col justify-between">
+                                <span class="text-xs font-semibold text-slate-500 mb-2" id="kpi2-label"></span>
+                                <div class="flex items-baseline justify-between gap-2">
+                                    <span class="text-3xl sm:text-4xl font-extrabold text-vektor-ink" id="kpi2-val"></span>
+                                    <span class="px-2.5 py-1 rounded-lg bg-indigo-50 text-vektor-primary text-xs font-bold whitespace-nowrap" id="kpi2-badge"></span>
+                                </div>
+                            </div>
+                            <div class="p-5 rounded-2xl bg-vektor-ink text-white flex flex-col justify-between">
+                                <span class="text-xs font-semibold text-slate-300 mb-2" id="kpi3-label"></span>
+                                <div class="flex items-baseline justify-between gap-2">
+                                    <span class="text-3xl sm:text-4xl font-extrabold text-vektor-accent" id="kpi3-val"></span>
+                                    <span class="px-2.5 py-1 rounded-lg bg-white/10 text-emerald-300 text-xs font-bold whitespace-nowrap" id="kpi3-badge"></span>
+                                </div>
+                            </div>
+                        </div>
+                        <p id="kpi-foot" class="text-[11px] leading-relaxed text-slate-400 mb-6"></p>
+
+                        <div class="p-5 rounded-2xl bg-slate-50 border border-slate-200/70">
+                            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-4">
+                                <span class="text-xs font-bold text-vektor-ink" id="chart-title"></span>
+                                <div class="flex items-center gap-4 text-xs font-semibold">
+                                    <span class="flex items-center gap-1.5 text-slate-500"><span class="w-2.5 h-2.5 rounded-sm bg-indigo-300 inline-block"></span> <span data-i18n="legend_trad">تقليدي</span></span>
+                                    <span class="flex items-center gap-1.5 text-vektor-ink"><span class="w-2.5 h-2.5 rounded-sm bg-vektor-accent inline-block"></span> <span>VEKTOR AI</span></span>
+                                </div>
+                            </div>
+                            <div class="grid grid-cols-8 sm:grid-cols-12 gap-2.5 items-end h-28 pt-4 px-2" dir="ltr" aria-hidden="true">
+                                <div class="bg-indigo-200 rounded-t-lg h-[35%]"></div><div class="bg-indigo-300 rounded-t-lg h-[42%]"></div>
+                                <div class="bg-indigo-200 rounded-t-lg h-[38%]"></div><div class="bg-indigo-300 rounded-t-lg h-[50%]"></div>
+                                <div class="bg-indigo-400 rounded-t-lg h-[58%]"></div><div class="bg-indigo-300 rounded-t-lg h-[52%]"></div>
+                                <div class="bg-indigo-400 rounded-t-lg h-[66%]"></div><div class="bg-indigo-500 rounded-t-lg h-[74%]"></div>
+                                <div class="hidden sm:block bg-indigo-400 rounded-t-lg h-[70%]"></div><div class="hidden sm:block bg-indigo-500 rounded-t-lg h-[82%]"></div>
+                                <div class="hidden sm:block bg-indigo-600 rounded-t-lg h-[88%]"></div>
+                                <div class="bg-vektor-accent rounded-t-lg h-[98%] shadow-md shadow-emerald-500/30 relative">
+                                    <span class="absolute -top-6 left-1/2 -translate-x-1/2 text-[10px] font-extrabold text-vektor-accent whitespace-nowrap">OPTIMAL</span>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- 3. SOLUTIONS -->
+    <section id="solutions" class="py-20 lg:py-28 bg-white">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+            <div class="text-center max-w-3xl mx-auto mb-16">
+                <span class="text-xs font-extrabold tracking-widest uppercase text-vektor-primary" data-i18n="sol_eyebrow">حلول متخصصة لكل قطاع</span>
+                <h2 class="text-3xl sm:text-4xl font-extrabold text-vektor-ink mt-2 mb-4" data-i18n="sol_title">محرك قرارات واحد لثلاثة قطاعات</h2>
+                <p class="text-base sm:text-lg text-slate-600" data-i18n="sol_sub">خوارزميات للجدولة وتوجيه الأساطيل، والأثر بيتقاس بأرقام قابلة للتعديل والتدقيق.</p>
+            </div>
+
+            <div class="grid grid-cols-1 lg:grid-cols-3 gap-8">
+                <div class="group rounded-3xl p-8 bg-vektor-paper border border-slate-200/90 hover:border-vektor-primary/50 hover:shadow-soft transition-all flex flex-col justify-between">
+                    <div>
+                        <div class="w-14 h-14 rounded-2xl bg-indigo-50 text-vektor-primary flex items-center justify-center mb-6 group-hover:scale-105 transition-transform">
+                            <svg class="w-7 h-7" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16V6a1 1 0 00-1-1H4a1 1 0 00-1 1v10a1 1 0 001 1h1m8-1a1 1 0 01-1 1H9m4-1V8a1 1 0 011-1h2.586a1 1 0 01.707.293l3.414 3.414a1 1 0 01.293.707V16a1 1 0 01-1 1h-1m-6-1a1 1 0 001 1h1M5 17a2 2 0 104 0m-4 0a2 2 0 114 0m6 0a2 2 0 104 0m-4 0a2 2 0 114 0"/></svg>
+                        </div>
+                        <div class="inline-block px-3 py-1 rounded-full bg-indigo-100/70 text-vektor-primary text-xs font-bold mb-3" data-i18n="v1_tag">المطاعم السريعة والتوصيل</div>
+                        <h3 class="text-2xl font-extrabold text-vektor-ink mb-3">Vektor Logistics</h3>
+                        <p class="text-sm sm:text-base text-slate-600 leading-relaxed mb-6" data-i18n="v1_desc">دمج جغرافي للطلبات المتقاربة وتوزيعها على السائقين، لتقليل الكيلومترات ورفع الالتزام بوقت التوصيل الموعود في أوقات الذروة ونقص السائقين.</p>
+                        <ul class="space-y-3 text-sm font-medium text-slate-700 mb-8">
+                            <li class="flex items-start gap-2.5"><span class="text-vektor-accent font-bold">✓</span><span data-i18n="v1_b1">دمج جغرافي للطلبات مع حد أقصى لوقت الانتظار تتحكم فيه</span></li>
+                            <li class="flex items-start gap-2.5"><span class="text-vektor-accent font-bold">✓</span><span data-i18n="v1_b2">توفير 20% – 35% من كيلومترات الأسطول في المحاكاة (حسب كثافة الطلبات والإعدادات)</span></li>
+                            <li class="flex items-start gap-2.5"><span class="text-vektor-accent font-bold">✓</span><span data-i18n="v1_b3">رفع ملف طلباتك (CSV / Excel) لتشغيل الخوارزمية على بياناتك</span></li>
+                        </ul>
+                    </div>
+                    <a id="card1SimBtn" href="https://vektor-os.streamlit.app/?lang=ar" target="_blank" rel="noopener noreferrer" class="inline-flex items-center justify-between w-full px-5 py-3.5 rounded-2xl bg-white border border-slate-200 group-hover:bg-vektor-primary group-hover:text-white group-hover:border-vektor-primary text-vektor-ink text-sm font-bold transition-all">
+                        <span data-i18n="card_cta">تجربة محاكاة اللوجستيات</span><span class="rtl:rotate-180">→</span>
+                    </a>
+                </div>
+
+                <div class="group rounded-3xl p-8 bg-vektor-paper border border-slate-200/90 hover:border-vektor-accent/60 hover:shadow-soft transition-all flex flex-col justify-between">
+                    <div>
+                        <div class="w-14 h-14 rounded-2xl bg-emerald-50 text-vektor-accent flex items-center justify-center mb-6 group-hover:scale-105 transition-transform">
+                            <svg class="w-7 h-7" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4"/></svg>
+                        </div>
+                        <div class="inline-block px-3 py-1 rounded-full bg-emerald-100/70 text-vektor-accentDark text-xs font-bold mb-3" data-i18n="v2_tag">المستشفيات والمراكز الطبية</div>
+                        <h3 class="text-2xl font-extrabold text-vektor-ink mb-3">Vektor Health</h3>
+                        <p class="text-sm sm:text-base text-slate-600 leading-relaxed mb-6" data-i18n="v2_desc">رفع إشغال غرف العمليات والأجهزة الكبرى (MRI / CT) عبر جدولة ذكية وحجز زائد مدروس لتعويض الإلغاءات وعدم الحضور.</p>
+                        <ul class="space-y-3 text-sm font-medium text-slate-700 mb-8">
+                            <li class="flex items-start gap-2.5"><span class="text-vektor-accent font-bold">✓</span><span data-i18n="v2_b1">رفع إشغال مقدّر بحوالي 10 – 15 نقطة مئوية (افتراض قابل للتعديل)</span></li>
+                            <li class="flex items-start gap-2.5"><span class="text-vektor-accent font-bold">✓</span><span data-i18n="v2_b2">ضغط فجوات التعقيم والتبديل بين العمليات</span></li>
+                            <li class="flex items-start gap-2.5"><span class="text-vektor-accent font-bold">✓</span><span data-i18n="v2_b3">زيادة الهامش التشغيلي الشهري دون إضافة أصول جديدة</span></li>
+                        </ul>
+                    </div>
+                    <a id="card2SimBtn" href="https://vektor-os.streamlit.app/?lang=ar" target="_blank" rel="noopener noreferrer" class="inline-flex items-center justify-between w-full px-5 py-3.5 rounded-2xl bg-white border border-slate-200 group-hover:bg-vektor-accent group-hover:text-white group-hover:border-vektor-accent text-vektor-ink text-sm font-bold transition-all">
+                        <span data-i18n="card_cta_med">تجربة محاكاة المستشفيات</span><span class="rtl:rotate-180">→</span>
+                    </a>
+                </div>
+
+                <div class="group rounded-3xl p-8 bg-vektor-ink text-white border border-slate-800 hover:border-vektor-primary transition-all shadow-xl flex flex-col justify-between relative overflow-hidden">
+                    <div class="absolute top-0 right-0 w-40 h-40 bg-vektor-primary/15 rounded-full blur-2xl pointer-events-none"></div>
+                    <div>
+                        <div class="w-14 h-14 rounded-2xl bg-white/10 text-emerald-400 flex items-center justify-center mb-6 group-hover:scale-105 transition-transform">
+                            <svg class="w-7 h-7" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4"/></svg>
+                        </div>
+                        <div class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-vektor-primary/25 text-indigo-300 text-xs font-bold mb-3"><span data-i18n="v3_tag">باصات المدارس والنقل المؤسسي · مرحلة تجريبية</span></div>
+                        <h3 class="text-2xl font-extrabold text-white mb-3">Vektor Mobility</h3>
+                        <p class="text-sm sm:text-base text-slate-300 leading-relaxed mb-6" data-i18n="v3_desc">تخطيط خطوط باصات المدارس وتجميع نقاط الطلاب جغرافياً لتقليل عدد الباصات وتقصير زمن الرحلة. هالقطاع بمرحلة تجريبية، ونبحث عن مدارس شريكة لمشروع تجريبي.</p>
+                        <ul class="space-y-3 text-sm font-medium text-slate-200 mb-8">
+                            <li class="flex items-start gap-2.5"><span class="text-vektor-accent font-bold">✓</span><span data-i18n="v3_b1">هدف تقليص الباصات 15% – 25%، يتم التحقق منه بمشروع تجريبي</span></li>
+                            <li class="flex items-start gap-2.5"><span class="text-vektor-accent font-bold">✓</span><span data-i18n="v3_b2">حد أقصى لزمن بقاء الطالب في الباص كقيد بالتخطيط</span></li>
+                            <li class="flex items-start gap-2.5"><span class="text-vektor-accent font-bold">✓</span><span data-i18n="v3_b3">أثر مباشر على تكاليف السائقين والمرافقين والوقود والصيانة</span></li>
+                        </ul>
+                    </div>
+                    <a href="#roi-calculator" onclick="setCalcSector('mobility')" class="inline-flex items-center justify-between w-full px-5 py-3.5 rounded-2xl bg-vektor-primary hover:bg-vektor-primaryDark text-white text-sm font-bold transition-all">
+                        <span data-i18n="card_cta_bus">قدّر توفير أسطول الباصات</span><span class="rtl:rotate-180">→</span>
+                    </a>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- 4. HOW IT WORKS -->
+    <section id="how-it-works" class="py-20 lg:py-28 bg-vektor-paper border-y border-slate-200/80">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+            <div class="text-center max-w-3xl mx-auto mb-16">
+                <span class="text-xs font-extrabold tracking-widest uppercase text-vektor-primary" data-i18n="how_eyebrow">ابدأ ببساطة</span>
+                <h2 class="text-3xl sm:text-4xl font-extrabold text-vektor-ink mt-2 mb-4" data-i18n="how_title">كيف نشتغل معك؟</h2>
+                <p class="text-base sm:text-lg text-slate-600" data-i18n="how_sub">ما بنستبدل أنظمتك. نبدأ من ملف بياناتك، وبنوسّع للتكامل لما تقتنع بالأرقام.</p>
+            </div>
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-8 relative">
+                <div class="bg-white rounded-3xl p-8 border border-slate-200/90 shadow-xs">
+                    <div class="w-12 h-12 rounded-2xl bg-vektor-ink text-white font-en font-extrabold text-lg flex items-center justify-center mb-6">01</div>
+                    <h3 class="text-xl font-extrabold text-vektor-ink mb-3" data-i18n="s1_title">ملف بياناتك</h3>
+                    <p class="text-sm text-slate-600 leading-relaxed" data-i18n="s1_desc">ترفع ملف الطلبات أو الحجوزات (CSV / Excel) وبنشتغل عليه. الربط المباشر مع POS / ERP / HIS / GPS بيتم حسب المشروع كتكامل مخصص.</p>
+                </div>
+                <div class="bg-white rounded-3xl p-8 border border-slate-200/90 shadow-xs">
+                    <div class="w-12 h-12 rounded-2xl bg-vektor-primary text-white font-en font-extrabold text-lg flex items-center justify-center mb-6">02</div>
+                    <h3 class="text-xl font-extrabold text-vektor-ink mb-3" data-i18n="s2_title">خوارزميات بحوث العمليات</h3>
+                    <p class="text-sm text-slate-600 leading-relaxed" data-i18n="s2_desc">دمج جغرافي وجدولة ونمذجة طابور السائقين تحت قيود الوقت والمسافة والسعة، وبتنحسب بأجزاء من الثانية على حجم دفعة التشغيل.</p>
+                </div>
+                <div class="bg-white rounded-3xl p-8 border border-slate-200/90 shadow-xs">
+                    <div class="w-12 h-12 rounded-2xl bg-vektor-accent text-white font-en font-extrabold text-lg flex items-center justify-center mb-6">03</div>
+                    <h3 class="text-xl font-extrabold text-vektor-ink mb-3" data-i18n="s3_title">قرارات وأرقام الأثر</h3>
+                    <p class="text-sm text-slate-600 leading-relaxed" data-i18n="s3_desc">جدول رحلات وقرارات جدولة قابل للتنزيل (CSV)، مع مقارنة بالتشغيل التقليدي بالكيلومترات والالتزام بالـ SLA والعائد. التسليم المباشر للسائقين ولوحات المتابعة ضمن مرحلة المشروع.</p>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- 5. ROI CALCULATOR + DEMO FORM -->
+    <section id="roi-calculator" class="py-20 lg:py-28 bg-white">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+            <div class="grid grid-cols-1 lg:grid-cols-12 gap-12 items-start">
+
+                <div class="lg:col-span-7 bg-vektor-paper rounded-3xl p-6 sm:p-10 border border-slate-200/90 shadow-soft">
+                    <span class="text-xs font-extrabold tracking-widest uppercase text-vektor-primary" data-i18n="calc_eyebrow">حاسبة الجدوى السريعة</span>
+                    <h2 class="text-2xl sm:text-3xl font-extrabold text-vektor-ink mt-1 mb-2" data-i18n="calc_title">قدّر التوفير السنوي لمنشأتك</h2>
+                    <p class="text-sm text-slate-600 mb-7" data-i18n="calc_sub">اختر القطاع وحجم التشغيل، وعدّل الافتراضات لتناسب وضعك. النتيجة تقدير وليست ضماناً.</p>
+
+                    <div class="grid grid-cols-3 gap-2.5 mb-8">
+                        <button type="button" onclick="setCalcSector('logistics')" id="csec-logistics" class="py-3 px-3 rounded-2xl text-xs sm:text-sm font-bold bg-vektor-primary text-white shadow-xs transition-all cursor-pointer" data-i18n="tab_log">🚚 اللوجستيات</button>
+                        <button type="button" onclick="setCalcSector('health')" id="csec-health" class="py-3 px-3 rounded-2xl text-xs sm:text-sm font-bold bg-white text-slate-700 border border-slate-200 hover:border-vektor-primary transition-all cursor-pointer" data-i18n="tab_med">🏥 المستشفيات</button>
+                        <button type="button" onclick="setCalcSector('mobility')" id="csec-mobility" class="py-3 px-3 rounded-2xl text-xs sm:text-sm font-bold bg-white text-slate-700 border border-slate-200 hover:border-vektor-primary transition-all cursor-pointer" data-i18n="tab_bus">🚌 باصات المدارس</button>
+                    </div>
+
+                    <div class="mb-5 bg-white p-6 rounded-2xl border border-slate-200/80">
+                        <div class="flex items-center justify-between mb-3">
+                            <label for="scaleSlider" id="sliderLabel" class="text-sm font-bold text-vektor-ink"></label>
+                            <span id="sliderValueDisplay" class="px-3.5 py-1 rounded-xl bg-indigo-50 text-vektor-primary font-extrabold text-base">450</span>
+                        </div>
+                        <input type="range" id="scaleSlider" min="100" max="2500" step="50" value="450" oninput="updateROI()" class="w-full">
+                        <div class="flex justify-between text-[11px] font-semibold text-slate-400 mt-2" dir="ltr">
+                            <span id="sliderMin">100</span><span id="sliderMid">1,250</span><span id="sliderMax">2,500</span>
+                        </div>
+                    </div>
+
+                    <!-- Editable assumptions: shown so a CFO can see and change every number -->
+                    <div class="grid grid-cols-2 gap-3 mb-6">
+                        <div>
+                            <label id="asmALabel" for="asmA" class="block text-[11px] font-bold text-slate-600 mb-1"></label>
+                            <input type="number" id="asmA" oninput="updateROI()" dir="ltr" step="any" class="w-full px-3 py-2 rounded-xl bg-white border border-slate-200 focus:border-vektor-primary focus:outline-none text-sm">
+                        </div>
+                        <div>
+                            <label id="asmBLabel" for="asmB" class="block text-[11px] font-bold text-slate-600 mb-1"></label>
+                            <input type="number" id="asmB" oninput="updateROI()" dir="ltr" step="any" class="w-full px-3 py-2 rounded-xl bg-white border border-slate-200 focus:border-vektor-primary focus:outline-none text-sm">
+                        </div>
+                    </div>
+
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-4">
+                        <div class="p-6 rounded-2xl bg-vektor-ink text-white">
+                            <span class="text-xs font-semibold text-slate-400 block mb-1" data-i18n="calc_annual_lbl">التوفير / العائد السنوي المقدر (قبل اشتراك Vektor)</span>
+                            <div class="flex items-baseline gap-2">
+                                <span id="roiAnnualVal" class="text-3xl sm:text-4xl font-extrabold text-vektor-accent">0</span>
+                                <span class="text-sm font-bold text-slate-300" data-i18n="curr_jod">دينار أردني</span>
+                            </div>
+                        </div>
+                        <div class="p-6 rounded-2xl bg-white border border-slate-200">
+                            <span class="text-xs font-semibold text-slate-500 block mb-1" id="calcMetric2Label"></span>
+                            <div class="flex items-baseline gap-2"><span id="roiMetric2Val" class="text-3xl sm:text-4xl font-extrabold text-vektor-ink">0</span></div>
+                            <span class="text-xs font-semibold text-vektor-primary mt-1 block" id="calcMetric2Sub"></span>
+                        </div>
+                    </div>
+                    <p id="calcSector-note" class="text-[11px] leading-relaxed text-slate-500 mb-5"></p>
+
+                    <div class="flex flex-col sm:flex-row items-center justify-between gap-4 pt-2">
+                        <span class="text-xs text-slate-500" data-i18n="calc_note">* تقدير نموذجي مبني على الافتراضات المعروضة، مش ضمان نتائج. افتح المحاكي الكامل أو ارفع ملفك لنتائج أدق.</span>
+                        <a id="calcSimBtn" href="https://vektor-os.streamlit.app/?lang=ar" target="_blank" rel="noopener noreferrer" class="w-full sm:w-auto text-center px-5 py-2.5 rounded-xl bg-vektor-ink hover:bg-slate-800 text-white text-xs font-bold transition-all whitespace-nowrap" data-i18n="calc_open_sim">فتح المحاكي التفصيلي ↗</a>
+                    </div>
+                </div>
+
+                <div id="book-demo" class="lg:col-span-5 bg-white rounded-3xl p-6 sm:p-9 border border-slate-200 shadow-soft">
+                    <h3 class="text-2xl font-extrabold text-vektor-ink mb-2" data-i18n="form_title">احجز ديمو مخصص لمنشأتك</h3>
+                    <p class="text-sm text-slate-600 mb-6" data-i18n="form_sub">أرسل بياناتك وبنشغّل محاكاة تجريبية على عيّنة من بياناتك.</p>
+
+                    <div id="demoSuccess" class="hidden p-6 rounded-2xl bg-emerald-50 border border-emerald-200 text-center space-y-3" role="status">
+                        <div class="w-12 h-12 rounded-full bg-vektor-accent text-white flex items-center justify-center mx-auto text-xl font-bold">✓</div>
+                        <h4 class="text-lg font-extrabold text-vektor-ink" data-i18n="form_ok_title">وصلنا طلبك!</h4>
+                        <p class="text-sm text-slate-600" data-i18n="form_ok_desc">رح نتواصل معك قريباً لتنسيق جلسة الديمو.</p>
+                        <button type="button" onclick="resetDemoForm()" class="mt-2 px-4 py-2 rounded-xl bg-white border border-slate-200 text-xs font-bold text-vektor-ink hover:bg-slate-50 cursor-pointer" data-i18n="form_reset">إرسال طلب آخر</button>
+                    </div>
+
+                    <form id="demoForm" onsubmit="handleDemoSubmit(event)" class="space-y-4" novalidate>
+                        <div>
+                            <label for="inpName" class="block text-xs font-bold text-slate-700 mb-1.5" data-i18n="f_name">الاسم الكامل *</label>
+                            <input type="text" id="inpName" maxlength="80" autocomplete="name" class="w-full px-4 py-3 rounded-xl bg-vektor-paper border border-slate-200 focus:border-vektor-primary focus:bg-white focus:outline-none text-sm transition-all">
+                        </div>
+                        <div>
+                            <label for="inpCompany" class="block text-xs font-bold text-slate-700 mb-1.5" data-i18n="f_company">اسم الشركة / المستشفى / المدرسة *</label>
+                            <input type="text" id="inpCompany" maxlength="120" autocomplete="organization" class="w-full px-4 py-3 rounded-xl bg-vektor-paper border border-slate-200 focus:border-vektor-primary focus:bg-white focus:outline-none text-sm transition-all">
+                        </div>
+                        <div>
+                            <label for="inpSector" class="block text-xs font-bold text-slate-700 mb-1.5" data-i18n="f_sector">القطاع *</label>
+                            <select id="inpSector" class="w-full px-4 py-3 rounded-xl bg-vektor-paper border border-slate-200 focus:border-vektor-primary focus:bg-white focus:outline-none text-sm font-semibold text-vektor-ink transition-all">
+                                <option value="logistics" data-i18n="opt_log">لوجستيات وتوصيل / مطاعم</option>
+                                <option value="health" data-i18n="opt_med">مستشفى / مركز طبي</option>
+                                <option value="mobility" data-i18n="opt_bus">مدارس / أساطيل نقل</option>
+                                <option value="other" data-i18n="opt_other">قطاع مؤسسي آخر</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label for="inpContact" class="block text-xs font-bold text-slate-700 mb-1.5" data-i18n="f_contact">البريد الإلكتروني أو رقم الواتساب *</label>
+                            <input type="text" id="inpContact" maxlength="120" dir="ltr" autocomplete="email" class="w-full px-4 py-3 rounded-xl bg-vektor-paper border border-slate-200 focus:border-vektor-primary focus:bg-white focus:outline-none text-sm text-left transition-all" placeholder="+962 7X XXX XXXX / name@company.com">
+                        </div>
+                        <div>
+                            <label for="inpNotes" class="block text-xs font-bold text-slate-700 mb-1.5" data-i18n="f_notes">أبرز تحدي تشغيلي تواجهه حالياً (اختياري)</label>
+                            <textarea id="inpNotes" rows="2" maxlength="500" class="w-full px-4 py-3 rounded-xl bg-vektor-paper border border-slate-200 focus:border-vektor-primary focus:bg-white focus:outline-none text-sm transition-all"></textarea>
+                        </div>
+
+                        <!-- honeypot: real users never see or fill this; bots do -->
+                        <div class="hp-field" aria-hidden="true"><label>Website <input type="text" id="inpWebsite" tabindex="-1" autocomplete="off"></label></div>
+
+                        <label class="flex items-start gap-2.5 text-xs text-slate-600 cursor-pointer">
+                            <input type="checkbox" id="inpConsent" class="mt-0.5 h-4 w-4 rounded border-slate-300 accent-indigo-600">
+                            <span data-i18n="f_consent">أوافق على التواصل معي بخصوص الديمو وحفظ بياناتي لهذا الغرض فقط.</span>
+                        </label>
+
+                        <div id="formError" class="hidden text-xs font-bold text-rose-600 bg-rose-50 px-3 py-2 rounded-lg" role="alert"></div>
+                        <a id="formFallback" href="https://vektor-os.streamlit.app/?lang=ar" target="_blank" rel="noopener noreferrer" class="hidden text-xs font-bold text-vektor-primary underline" data-i18n="form_fallback">افتح نموذج الحجز داخل المحاكي ↗</a>
+
+                        <button type="submit" id="submitBtn" class="w-full py-3.5 px-6 rounded-xl bg-vektor-primary hover:bg-vektor-primaryDark disabled:opacity-60 disabled:cursor-not-allowed text-white font-bold text-sm shadow-md shadow-indigo-500/20 transition-all cursor-pointer" data-i18n="f_submit">احجز جلسة الديمو الآن</button>
+                    </form>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- 6. FOOTER -->
+    <footer class="bg-vektor-ink text-slate-300 pt-16 pb-12 border-t border-slate-800">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+            <div class="grid grid-cols-1 md:grid-cols-12 gap-10 pb-12 border-b border-slate-800">
+                <div class="md:col-span-5 space-y-4">
+                    <div class="flex items-center gap-3" dir="ltr">
+                        <svg class="w-9 h-9" viewBox="0 0 100 100" fill="none" xmlns="http://www.w3.org/2000/svg">
+                            <defs><linearGradient id="vektorFootGrad" x1="12" y1="82" x2="88" y2="18" gradientUnits="userSpaceOnUse"><stop offset="0%" stop-color="#6366F1"/><stop offset="45%" stop-color="#0088E2"/><stop offset="100%" stop-color="#10B981"/></linearGradient></defs>
+                            <path d="M22 26L46 74" stroke="url(#vektorFootGrad)" stroke-width="9" stroke-linecap="round"/>
+                            <path d="M35 24L51 56" stroke="url(#vektorFootGrad)" stroke-width="8" stroke-linecap="round" opacity="0.88"/>
+                            <path d="M54 74L78 26" stroke="url(#vektorFootGrad)" stroke-width="9" stroke-linecap="round"/>
+                            <circle cx="22" cy="24" r="8.5" fill="url(#vektorFootGrad)"/>
+                            <circle cx="50" cy="76" r="9.5" fill="url(#vektorFootGrad)" stroke="#0F172A" stroke-width="2.5"/>
+                            <circle cx="78" cy="24" r="8.5" fill="url(#vektorFootGrad)"/>
+                        </svg>
+                        <span class="font-en font-extrabold text-xl tracking-tight text-white">VEKTOR <span class="text-vektor-primary">AI</span></span>
+                    </div>
+                    <p class="text-sm text-slate-400 leading-relaxed max-w-md" data-i18n="foot_about">منصة قرارات تشغيلية مبنية على بحوث العمليات لتحسين كفاءة أساطيل التوصيل وغرف العمليات والنقل المدرسي، من عمّان.</p>
+                    <div class="inline-flex items-center gap-2 text-xs font-semibold text-emerald-400 bg-emerald-950/50 border border-emerald-800/60 px-3 py-1.5 rounded-full">
+                        <span class="w-2 h-2 rounded-full bg-vektor-accent animate-pulse"></span>
+                        <span data-i18n="foot_loc">عمّان، الأردن · نستهدف المؤسسات في الأردن والخليج</span>
+                    </div>
+                </div>
+                <div class="md:col-span-3 space-y-3">
+                    <h4 class="text-xs font-extrabold uppercase tracking-wider text-white" data-i18n="foot_links_h">المنصة</h4>
+                    <ul class="space-y-2.5 text-sm text-slate-400">
+                        <li><a href="#solutions" class="hover:text-white transition-colors" data-i18n="nav_solutions">القطاعات والحلول</a></li>
+                        <li><a href="#how-it-works" class="hover:text-white transition-colors" data-i18n="nav_how">آلية العمل</a></li>
+                        <li><a href="#roi-calculator" class="hover:text-white transition-colors" data-i18n="nav_roi">حاسبة العائد (ROI)</a></li>
+                        <li><a href="#book-demo" class="hover:text-white transition-colors" data-i18n="nav_demo">احجز ديمو</a></li>
+                    </ul>
+                </div>
+                <div class="md:col-span-4 space-y-3">
+                    <h4 class="text-xs font-extrabold uppercase tracking-wider text-white" data-i18n="foot_sim_h">المحاكي التفاعلي (V-OS)</h4>
+                    <p class="text-xs text-slate-400 leading-relaxed" data-i18n="foot_sim_sub">جرّب الخوارزمية بالعربي أو الإنجليزي، مع إمكانية رفع ملف طلباتك.</p>
+                    <div class="flex flex-wrap gap-3 pt-1">
+                        <a href="https://vektor-os.streamlit.app/?lang=ar" target="_blank" rel="noopener noreferrer" class="px-4 py-2.5 rounded-xl bg-vektor-primary hover:bg-vektor-primaryDark text-white text-xs font-bold transition-all">المحاكي (عربي) ↗</a>
+                        <a href="https://vektor-os.streamlit.app/?lang=en" target="_blank" rel="noopener noreferrer" class="px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-white border border-slate-700 text-xs font-bold transition-all font-en">Simulator (EN) ↗</a>
+                    </div>
+                </div>
+            </div>
+            <div class="pt-8 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-slate-500">
+                <p>© 2026 VEKTOR AI. <span data-i18n="foot_rights">جميع الحقوق محفوظة.</span></p>
+                <p class="font-en">Decision Intelligence Operating System · Amman, Jordan</p>
+            </div>
+        </div>
+    </footer>
+
+    <script>
+        // ======= CONFIG =======
+        // Paste your Google Apps Script web-app URL here (see apps_script.gs for the 5 setup steps).
+        // While this is empty the form will NOT pretend to send: it shows a notice and a link to the simulator's form.
+        const LEAD_ENDPOINT = "https://script.google.com/macros/s/AKfycbxyKSHtXFbHz1LWj0pW3CrW8wYsMIaPBhRpHvcDK1TPvFyx8lOp9AylrUmRpwAnIAak/exec";
+        const SIM_BASE = "https://vektor-os.streamlit.app/";
+
+        let currentLang = 'ar', heroSector = 'logistics', calcSector = 'logistics';
+        let lastCalc = null, submitting = false;
+
+        const SECTOR_EN = {
+            logistics: "Logistics & food delivery", health: "Hospital",
+            mobility: "Schools / bus fleets", other: "Other sector"
+        };
+
+        const I18N = {
+            ar: {
+                langLabel: "English",
+                nav_solutions: "القطاعات والحلول", nav_how: "آلية العمل", nav_roi: "حاسبة العائد (ROI)", nav_demo: "احجز ديمو",
+                nav_cta: "تشغيل المحاكي الحي",
+                hero_badge: "ذكاء القرارات التشغيلية للمؤسسات في الشرق الأوسط",
+                hero_title_1: "قرارات تشغيلية أفضل", hero_title_2: "بخوارزميات بحوث العمليات",
+                hero_sub: "ارفع ملف طلباتك (CSV / Excel) وشوف الأثر بالأرقام: كيلومترات أقل لأساطيل التوصيل، وإشغال أعلى لغرف العمليات. الربط مع أنظمتك (POS / ERP / HIS) بيتم حسب المشروع.",
+                hero_cta_primary: "جرّب المحاكي التفاعلي الآن", hero_cta_secondary: "احجز دراسة جدوى مخصصة",
+                dash_header: "نتائج المحاكي بالقيم الافتراضية",
+                tab_log: "🚚 اللوجستيات والتوصيل", tab_med: "🏥 المستشفيات", tab_bus: "🚌 باصات المدارس",
+                legend_trad: "تقليدي",
+                sol_eyebrow: "حلول متخصصة لكل قطاع", sol_title: "محرك قرارات واحد لثلاثة قطاعات",
+                sol_sub: "خوارزميات للجدولة وتوجيه الأساطيل، والأثر بيتقاس بأرقام قابلة للتعديل والتدقيق.",
+                v1_tag: "المطاعم السريعة والتوصيل",
+                v1_desc: "دمج جغرافي للطلبات المتقاربة وتوزيعها على السائقين، لتقليل الكيلومترات ورفع الالتزام بوقت التوصيل الموعود في أوقات الذروة ونقص السائقين.",
+                v1_b1: "دمج جغرافي للطلبات مع حد أقصى لوقت الانتظار تتحكم فيه",
+                v1_b2: "توفير 20% – 35% من كيلومترات الأسطول في المحاكاة (حسب كثافة الطلبات والإعدادات)",
+                v1_b3: "رفع ملف طلباتك (CSV / Excel) لتشغيل الخوارزمية على بياناتك",
+                card_cta: "تجربة محاكاة اللوجستيات",
+                v2_tag: "المستشفيات والمراكز الطبية",
+                v2_desc: "رفع إشغال غرف العمليات والأجهزة الكبرى (MRI / CT) عبر جدولة ذكية وحجز زائد مدروس لتعويض الإلغاءات وعدم الحضور.",
+                v2_b1: "رفع إشغال مقدّر بحوالي 10 – 15 نقطة مئوية (افتراض قابل للتعديل)",
+                v2_b2: "ضغط فجوات التعقيم والتبديل بين العمليات",
+                v2_b3: "زيادة الهامش التشغيلي الشهري دون إضافة أصول جديدة",
+                card_cta_med: "تجربة محاكاة المستشفيات",
+                v3_tag: "باصات المدارس والنقل المؤسسي · مرحلة تجريبية",
+                v3_desc: "تخطيط خطوط باصات المدارس وتجميع نقاط الطلاب جغرافياً لتقليل عدد الباصات وتقصير زمن الرحلة. هالقطاع بمرحلة تجريبية، ونبحث عن مدارس شريكة لمشروع تجريبي.",
+                v3_b1: "هدف تقليص الباصات 15% – 25%، يتم التحقق منه بمشروع تجريبي",
+                v3_b2: "حد أقصى لزمن بقاء الطالب في الباص كقيد بالتخطيط",
+                v3_b3: "أثر مباشر على تكاليف السائقين والمرافقين والوقود والصيانة",
+                card_cta_bus: "قدّر توفير أسطول الباصات",
+                how_eyebrow: "ابدأ ببساطة", how_title: "كيف نشتغل معك؟",
+                how_sub: "ما بنستبدل أنظمتك. نبدأ من ملف بياناتك، وبنوسّع للتكامل لما تقتنع بالأرقام.",
+                s1_title: "ملف بياناتك",
+                s1_desc: "ترفع ملف الطلبات أو الحجوزات (CSV / Excel) وبنشتغل عليه. الربط المباشر مع POS / ERP / HIS / GPS بيتم حسب المشروع كتكامل مخصص.",
+                s2_title: "خوارزميات بحوث العمليات",
+                s2_desc: "دمج جغرافي وجدولة ونمذجة طابور السائقين تحت قيود الوقت والمسافة والسعة، وبتنحسب بأجزاء من الثانية على حجم دفعة التشغيل.",
+                s3_title: "قرارات وأرقام الأثر",
+                s3_desc: "جدول رحلات وقرارات جدولة قابل للتنزيل (CSV)، مع مقارنة بالتشغيل التقليدي بالكيلومترات والالتزام بالـ SLA والعائد. التسليم المباشر للسائقين ولوحات المتابعة ضمن مرحلة المشروع.",
+                calc_eyebrow: "حاسبة الجدوى السريعة", calc_title: "قدّر التوفير السنوي لمنشأتك",
+                calc_sub: "اختر القطاع وحجم التشغيل، وعدّل الافتراضات لتناسب وضعك. النتيجة تقدير وليست ضماناً.",
+                calc_annual_lbl: "التوفير / العائد السنوي المقدر (قبل اشتراك Vektor)",
+                curr_jod: "دينار أردني",
+                calc_note: "* تقدير نموذجي مبني على الافتراضات المعروضة، مش ضمان نتائج. افتح المحاكي الكامل أو ارفع ملفك لنتائج أدق.",
+                calc_open_sim: "فتح المحاكي التفصيلي ↗",
+                form_title: "احجز ديمو مخصص لمنشأتك",
+                form_sub: "أرسل بياناتك وبنشغّل محاكاة تجريبية على عيّنة من بياناتك.",
+                form_ok_title: "وصلنا طلبك!", form_ok_desc: "رح نتواصل معك قريباً لتنسيق جلسة الديمو.",
+                form_reset: "إرسال طلب آخر",
+                f_name: "الاسم الكامل *", f_company: "اسم الشركة / المستشفى / المدرسة *", f_sector: "القطاع *",
+                opt_log: "لوجستيات وتوصيل / مطاعم", opt_med: "مستشفى / مركز طبي", opt_bus: "مدارس / أساطيل نقل", opt_other: "قطاع مؤسسي آخر",
+                f_contact: "البريد الإلكتروني أو رقم الواتساب *",
+                f_notes: "أبرز تحدي تشغيلي تواجهه حالياً (اختياري)",
+                f_consent: "أوافق على التواصل معي بخصوص الديمو وحفظ بياناتي لهذا الغرض فقط.",
+                f_submit: "احجز جلسة الديمو الآن", f_sending: "جاري الإرسال...",
+                err_fields: "يرجى تعبئة الاسم واسم المؤسسة.",
+                err_contact: "وسيلة التواصل لازم تكون إيميل صحيح أو رقم واتساب.",
+                err_consent: "لازم توافق على التواصل عشان نكمل.",
+                err_send: "ما قدرنا نرسل طلبك. جرّب مرة ثانية بعد شوي، أو استخدم نموذج الحجز داخل المحاكي.",
+                err_config: "نموذج الحجز هون غير مفعّل بعد. تقدر تحجز مباشرة من نموذج المحاكي:",
+                form_fallback: "افتح نموذج الحجز داخل المحاكي ↗",
+                foot_about: "منصة قرارات تشغيلية مبنية على بحوث العمليات لتحسين كفاءة أساطيل التوصيل وغرف العمليات والنقل المدرسي، من عمّان.",
+                foot_loc: "عمّان، الأردن · نستهدف المؤسسات في الأردن والخليج",
+                foot_links_h: "المنصة", foot_sim_h: "المحاكي التفاعلي (V-OS)",
+                foot_sim_sub: "جرّب الخوارزمية بالعربي أو الإنجليزي، مع إمكانية رفع ملف طلباتك.",
+                foot_rights: "جميع الحقوق محفوظة."
+            },
+            en: {
+                langLabel: "العربية",
+                nav_solutions: "Solutions", nav_how: "How It Works", nav_roi: "ROI Calculator", nav_demo: "Book Demo",
+                nav_cta: "Launch Live Simulator",
+                hero_badge: "Operational decision intelligence for MENA enterprises",
+                hero_title_1: "Better operational decisions", hero_title_2: "with operations-research algorithms",
+                hero_sub: "Upload your orders file (CSV / Excel) and see the impact in numbers: fewer kilometers for delivery fleets, higher utilization for operating rooms. Integration with your POS / ERP / HIS is scoped per project.",
+                hero_cta_primary: "Launch Live Simulator", hero_cta_secondary: "Book a Custom Feasibility Demo",
+                dash_header: "Simulator results at default settings",
+                tab_log: "🚚 Logistics & Delivery", tab_med: "🏥 Healthcare OR", tab_bus: "🚌 School Mobility",
+                legend_trad: "Traditional",
+                sol_eyebrow: "Purpose-built verticals", sol_title: "One decision engine, three sectors",
+                sol_sub: "Algorithms for scheduling and fleet routing, with impact measured in numbers you can adjust and audit.",
+                v1_tag: "QSR, Cloud Kitchens & Last-Mile",
+                v1_desc: "Geographic order batching and driver assignment to cut kilometers and improve on-time SLA compliance during peak hours and driver shortages.",
+                v1_b1: "Geo-batching with a maximum hold time you control",
+                v1_b2: "20% – 35% fewer fleet kilometers in simulation (depends on order density and settings)",
+                v1_b3: "Upload your orders file (CSV / Excel) to run the algorithm on your data",
+                card_cta: "Simulate Logistics Fleet",
+                v2_tag: "Hospitals & Diagnostic Centers",
+                v2_desc: "Higher utilization of operating rooms and heavy diagnostic assets (MRI / CT) through smart scheduling and calculated overbooking to offset cancellations and no-shows.",
+                v2_b1: "Estimated utilization uplift of about 10 – 15 percentage points (adjustable assumption)",
+                v2_b2: "Tighter sterilization and turnover gaps between procedures",
+                v2_b3: "Higher monthly operating margin without adding capital assets",
+                card_cta_med: "Simulate Hospital ORs",
+                v3_tag: "School Bus & Corporate Fleets · Pilot stage",
+                v3_desc: "Route planning and geographic stop clustering to reduce bus count and shorten ride times. This vertical is at pilot stage, and we are looking for partner schools for a pilot project.",
+                v3_b1: "Target of 15% – 25% fewer buses, to be validated in a pilot",
+                v3_b2: "Maximum student ride time built in as a planning constraint",
+                v3_b3: "Direct impact on drivers, attendants, fuel and maintenance costs",
+                card_cta_bus: "Estimate Bus Fleet Savings",
+                how_eyebrow: "Start simple", how_title: "How we work with you",
+                how_sub: "We don't replace your systems. We start from your data file and expand to integration once the numbers convince you.",
+                s1_title: "Your data file",
+                s1_desc: "Upload your orders or bookings file (CSV / Excel) and we work from it. Direct integration with POS / ERP / HIS / GPS is delivered per project as custom work.",
+                s2_title: "Operations-research algorithms",
+                s2_desc: "Geo-batching, scheduling and driver-queue modeling under time, distance and capacity constraints, computed in fractions of a second at the size of an operating batch.",
+                s3_title: "Decisions and impact numbers",
+                s3_desc: "A downloadable (CSV) trip schedule and scheduling decisions, compared with traditional operation on kilometers, SLA compliance and ROI. Direct delivery to drivers and dashboards is part of the project phase.",
+                calc_eyebrow: "Quick feasibility estimator", calc_title: "Estimate your annual operational savings",
+                calc_sub: "Pick your sector and scale, and adjust the assumptions to fit your case. The result is an estimate, not a guarantee.",
+                calc_annual_lbl: "Estimated annual savings / margin (before Vektor subscription)",
+                curr_jod: "JOD",
+                calc_note: "* Model-based estimate using the assumptions shown, not a guarantee. Launch the full simulator or upload your file for a more accurate result.",
+                calc_open_sim: "Open Full Simulator ↗",
+                form_title: "Book a Custom Demo",
+                form_sub: "Share your details and we will run a trial simulation on a sample of your data.",
+                form_ok_title: "Request received!", form_ok_desc: "We will contact you soon to schedule your demo session.",
+                form_reset: "Submit Another Request",
+                f_name: "Full Name *", f_company: "Company / Hospital / School *", f_sector: "Sector *",
+                opt_log: "Logistics & Food Delivery / QSR", opt_med: "Hospital / Medical Center", opt_bus: "School / Mobility Fleet", opt_other: "Other Enterprise Sector",
+                f_contact: "Work Email or WhatsApp Number *",
+                f_notes: "Biggest operational bottleneck today (optional)",
+                f_consent: "I agree to be contacted about the demo and to my details being stored for that purpose only.",
+                f_submit: "Request Custom Demo", f_sending: "Sending...",
+                err_fields: "Please enter your name and organization.",
+                err_contact: "Contact must be a valid email or WhatsApp number.",
+                err_consent: "Please agree to be contacted to continue.",
+                err_send: "We couldn't send your request. Please try again shortly, or use the booking form inside the simulator.",
+                err_config: "This booking form isn't active yet. You can book directly from the simulator's form:",
+                form_fallback: "Open the booking form inside the simulator ↗",
+                foot_about: "An operations-research decision platform improving delivery fleets, hospital operating rooms and school transport, from Amman.",
+                foot_loc: "Amman, Jordan · Targeting enterprises in Jordan & the GCC",
+                foot_links_h: "Platform", foot_sim_h: "Interactive Simulator (V-OS)",
+                foot_sim_sub: "Try the algorithm in Arabic or English, including uploading your own orders file.",
+                foot_rights: "All rights reserved."
+            }
+        };
+
+        // Hero KPIs: values taken from the simulator at its default settings (see footnotes). Mobility is illustrative only.
+        const ROI_TAIL = {
+            ar: " ROI بعد احتساب اشتراك افتراضي وتأسيس وفترة تطبيق، وكلها قابلة للتعديل بالمحاكي.",
+            en: " ROI is after an assumed subscription, setup cost and implementation period, all adjustable in the simulator."
+        };
+        const HERO_DATA = {
+            logistics: {
+                ar: { k1_l: "توفير كيلومترات الأسطول", k1_v: "-27%", k1_b: "Smart Batching",
+                      k2_l: "الالتزام بـ SLA وقت الذروة (35 د): 48% ← 58%", k2_v: "+10 pts", k2_b: "Peak-hour",
+                      k3_l: "العائد على الاستثمار (السنة 1)", k3_v: "305%", k3_b: "ROI (modeled)",
+                      ct: "رسم توضيحي: كفاءة الأسطول الشهري، التشغيل التقليدي مقابل Vektor",
+                      ft: "المصدر: محاكي Vektor بالقيم الافتراضية (12 طلباً متزامناً، 5 سائقين، SLA 35 دقيقة، متوسط 200 جولة). تقديرات نموذجية وليست نتائج عميل. مع سائقين كفاية يكون الأثر على الـ SLA أقل أو سلبياً." + ROI_TAIL.ar },
+                en: { k1_l: "Fleet kilometers saved", k1_v: "-27%", k1_b: "Smart Batching",
+                      k2_l: "Peak-hour SLA (35m): 48% → 58%", k2_v: "+10 pts", k2_b: "Peak-hour",
+                      k3_l: "First-year ROI", k3_v: "305%", k3_b: "ROI (modeled)",
+                      ct: "Illustration: monthly fleet efficiency, traditional vs Vektor",
+                      ft: "Source: Vektor simulator at default settings (12 simultaneous orders, 5 drivers, 35-minute SLA, average of 200 rounds). Model estimates, not client results. With ample drivers the SLA effect is smaller or negative." + ROI_TAIL.en }
+            },
+            health: {
+                ar: { k1_l: "رفع الإشغال (72% ← 84%، افتراض قابل للتعديل)", k1_v: "+12 pts", k1_b: "Assumption",
+                      k2_l: "هامش ربح إضافي شهري (6 غرف)", k2_v: "22,464 JOD", k2_b: "Modeled",
+                      k3_l: "العائد على الاستثمار (السنة 1)", k3_v: "625%", k3_b: "ROI (modeled)",
+                      ct: "رسم توضيحي: استغلال ساعات غرف العمليات، الجدولة التقليدية مقابل Vektor",
+                      ft: "المصدر: المحاكي بالقيم الافتراضية: 6 غرف، 10 ساعات يومياً، هامش 120 دينار للساعة، رفع إشغال 12 نقطة (افتراض وليس نتيجة قياس). تقدير نموذجي." + ROI_TAIL.ar },
+                en: { k1_l: "Utilization uplift (72% → 84%, adjustable assumption)", k1_v: "+12 pts", k1_b: "Assumption",
+                      k2_l: "Extra monthly margin (6 rooms)", k2_v: "22,464 JOD", k2_b: "Modeled",
+                      k3_l: "First-year ROI", k3_v: "625%", k3_b: "ROI (modeled)",
+                      ct: "Illustration: operating-room hours utilization, traditional scheduling vs Vektor",
+                      ft: "Source: simulator at default settings: 6 rooms, 10 hours a day, 120 JOD/hour margin, 12-point utilization uplift (an assumption, not a measured result). Model estimate." + ROI_TAIL.en }
+            },
+            mobility: {
+                ar: { k1_l: "تقليص الباصات (هدف توضيحي)", k1_v: "-20%", k1_b: "Illustrative",
+                      k2_l: "زمن رحلة الطالب: يُقاس بمشروع تجريبي", k2_v: "—", k2_b: "Pilot KPI",
+                      k3_l: "توفير سنوي توضيحي (25 باص)", k3_v: "68,000 JOD", k3_b: "Illustrative",
+                      ct: "رسم توضيحي: كفاءة خطوط النقل المدرسي",
+                      ft: "أرقام توضيحية مبنية على افتراضات الحاسبة (تقليص 20% وتكلفة 13,600 دينار سنوياً لكل باص)، وتحتاج تحققاً بمشروع تجريبي. تبويب الباصات بالمحاكي نموذج تجريبي بنفس الافتراضات." },
+                en: { k1_l: "Bus reduction (illustrative target)", k1_v: "-20%", k1_b: "Illustrative",
+                      k2_l: "Student ride time: measured in a pilot", k2_v: "—", k2_b: "Pilot KPI",
+                      k3_l: "Illustrative annual savings (25 buses)", k3_v: "68,000 JOD", k3_b: "Illustrative",
+                      ct: "Illustration: school bus route efficiency",
+                      ft: "Illustrative figures based on the calculator's assumptions (20% reduction and 13,600 JOD per bus per year); they need validation in a pilot. The simulator's bus tab is a pilot-stage model built on the same assumptions." }
+            }
+        };
+
+        // Calculator: slider = scale; two editable assumptions per sector
+        const CALC = {
+            logistics: { min: 100, max: 2500, step: 50, val: 450, mid: "1,250",
+                         a: { def: 1.5, min: 0.1, max: 50, step: 0.25 }, b: { def: 22, min: 0, max: 60, step: 1 } },
+            health:    { min: 2, max: 24, step: 1, val: 6, mid: "12",
+                         a: { def: 120, min: 20, max: 2000, step: 10 }, b: { def: 12, min: 0, max: 30, step: 1 } },
+            mobility:  { min: 5, max: 80, step: 1, val: 25, mid: "40",
+                         a: { def: 20, min: 0, max: 60, step: 1 }, b: { def: 13600, min: 1000, max: 60000, step: 100 } }
+        };
+        const CALC_TXT = {
+            logistics: {
+                ar: { slider: "عدد الطلبات اليومية", a: "متوسط تكلفة التوصيل للطلب (JOD)", b: "نسبة توفير التكلفة المتوقعة (%)",
+                      m2: "توفير في طاقة السائقين", sub: "بافتراض 18 طلباً لكل سائق يومياً وتوفير 16% من السائقين",
+                      note: "المعادلة: الطلبات × تكلفة الطلب × نسبة التوفير × 360 يوماً." },
+                en: { slider: "Daily delivery orders", a: "Avg. delivery cost per order (JOD)", b: "Expected cost savings (%)",
+                      m2: "Driver capacity freed", sub: "Assuming 18 orders per driver per day and 16% fewer drivers",
+                      note: "Formula: orders × cost per order × savings % × 360 days." }
+            },
+            health: {
+                ar: { slider: "عدد غرف العمليات / الأجهزة", a: "هامش الربح التشغيلي للساعة (JOD)", b: "رفع الإشغال المتوقع (نقطة مئوية)",
+                      m2: "ساعات تشغيل إضافية شهرياً", sub: "بافتراض 10 ساعات يومياً و26 يوم عمل شهرياً",
+                      note: "المعادلة: الغرف × 10 ساعات × 26 يوماً × 12 شهراً × نقاط الرفع × هامش الساعة." },
+                en: { slider: "Operating rooms / major devices", a: "Operating contribution margin per hour (JOD)", b: "Expected utilization uplift (percentage points)",
+                      m2: "Extra operating hours per month", sub: "Assuming 10 hours a day and 26 working days a month",
+                      note: "Formula: rooms × 10 hours × 26 days × 12 months × uplift points × margin per hour." }
+            },
+            mobility: {
+                ar: { slider: "عدد باصات المدرسة الحالية", a: "نسبة تقليص الباصات المفترضة (%)", b: "التكلفة السنوية لكل باص (JOD)",
+                      m2: "تقليص حجم أسطول الباصات", sub: "افتراض توضيحي يحتاج تحققاً بمشروع تجريبي",
+                      note: "المعادلة: الباصات المخفّضة (تقريب للأسفل) × التكلفة السنوية لكل باص. أرقام توضيحية بمرحلة تجريبية، ونفس الحساب موجود بتبويب الباصات بالمحاكي." },
+                en: { slider: "Current school bus fleet size", a: "Assumed bus reduction (%)", b: "Annual operating cost per bus (JOD)",
+                      m2: "Bus fleet reduction", sub: "Illustrative assumption that needs validation in a pilot",
+                      note: "Formula: buses reduced (rounded down) × annual cost per bus. Illustrative, pilot-stage figures; the same calculation is in the simulator's bus tab." }
+            }
+        };
+
+        const fmt = (n) => Math.round(n).toLocaleString('en-US');   // always Latin digits
+        const $ = (id) => document.getElementById(id);
+
+        function unit(n, ar, enOne, enMany) {
+            return currentLang === 'ar' ? `${fmt(n)} ${ar}` : `${fmt(n)} ${n === 1 ? enOne : enMany}`;
+        }
+
+        function switchHeroTab(sector) {
+            heroSector = sector;
+            ['logistics', 'health', 'mobility'].forEach(s => {
+                $('htab-' + s).className = s === sector
+                    ? "px-3.5 py-1.5 rounded-lg text-xs font-bold bg-white text-vektor-ink shadow-xs transition-all cursor-pointer"
+                    : "px-3.5 py-1.5 rounded-lg text-xs font-bold text-slate-600 hover:text-vektor-ink transition-all cursor-pointer";
+            });
+            renderHeroData();
+        }
+
+        function renderHeroData() {
+            const d = HERO_DATA[heroSector][currentLang];
+            ['1', '2', '3'].forEach(i => {
+                $('kpi' + i + '-label').textContent = d['k' + i + '_l'];
+                $('kpi' + i + '-val').textContent = d['k' + i + '_v'];
+                $('kpi' + i + '-badge').textContent = d['k' + i + '_b'];
+            });
+            $('chart-title').textContent = d.ct;
+            $('kpi-foot').textContent = d.ft;
+        }
+
+        function setCalcSector(sector) {
+            calcSector = sector;
+            ['logistics', 'health', 'mobility'].forEach(s => {
+                $('csec-' + s).className = s === sector
+                    ? "py-3 px-3 rounded-2xl text-xs sm:text-sm font-bold bg-vektor-primary text-white shadow-xs transition-all cursor-pointer"
+                    : "py-3 px-3 rounded-2xl text-xs sm:text-sm font-bold bg-white text-slate-700 border border-slate-200 hover:border-vektor-primary transition-all cursor-pointer";
+            });
+            const c = CALC[sector], slider = $('scaleSlider');
+            slider.min = c.min; slider.max = c.max; slider.step = c.step; slider.value = c.val;
+            $('sliderMin').textContent = fmt(c.min); $('sliderMid').textContent = c.mid; $('sliderMax').textContent = fmt(c.max);
+            [['asmA', c.a], ['asmB', c.b]].forEach(([id, cfg]) => {
+                const el = $(id); el.min = cfg.min; el.max = cfg.max; el.step = cfg.step; el.value = cfg.def;
+            });
+            updateROI();
+        }
+
+        function readAssumption(id, cfg) {
+            const v = Number($(id).value);
+            return Math.min(cfg.max, Math.max(cfg.min, Number.isFinite(v) ? v : cfg.def));
+        }
+
+        function updateROI() {
+            const c = CALC[calcSector], t = CALC_TXT[calcSector][currentLang];
+            const scale = Number($('scaleSlider').value);
+            const a = readAssumption('asmA', c.a), b = readAssumption('asmB', c.b);
+            $('sliderValueDisplay').textContent = fmt(scale);
+            $('sliderLabel').textContent = t.slider;
+            $('asmALabel').textContent = t.a;
+            $('asmBLabel').textContent = t.b;
+            $('calcMetric2Label').textContent = t.m2;
+            $('calcMetric2Sub').textContent = t.sub;
+            $('calcSector-note').textContent = t.note;
+
+            let annual, m2;
+            if (calcSector === 'logistics') {
+                annual = scale * a * (b / 100) * 360;
+                m2 = unit(Math.max(1, Math.round((scale / 18) * 0.16)), "سائق", "Driver", "Drivers");
+            } else if (calcSector === 'health') {
+                annual = scale * 10 * 26 * 12 * (b / 100) * a;
+                m2 = unit(scale * 10 * 26 * (b / 100), "ساعة", "Hour", "Hours");
+            } else {
+                const buses = Math.floor(scale * a / 100 + 1e-9);   // round down, same rule as the simulator
+                annual = buses * b;
+                m2 = unit(buses, "باص", "Bus", "Buses");
+            }
+            $('roiAnnualVal').textContent = fmt(annual);
+            $('roiMetric2Val').textContent = m2;
+            lastCalc = { sector: calcSector, scale: scale, annual: Math.round(annual) };
+        }
+
+        function applyLang() {
+            const dict = I18N[currentLang], html = document.documentElement;
+            html.lang = currentLang;
+            html.dir = currentLang === 'ar' ? 'rtl' : 'ltr';
+            $('langLabel').textContent = dict.langLabel;
+            document.querySelectorAll('[data-i18n]').forEach(el => {
+                const v = dict[el.getAttribute('data-i18n')];
+                if (v !== undefined) el.textContent = v;
+            });
+            const simUrl = `${SIM_BASE}?lang=${currentLang}`;
+            ['navSimBtn', 'mobileSimBtn', 'heroSimBtn', 'card1SimBtn', 'card2SimBtn', 'calcSimBtn', 'formFallback'].forEach(id => {
+                const el = $(id); if (el) el.href = simUrl;
+            });
+            $('inpName').placeholder = currentLang === 'ar' ? "أحمد الخطيب" : "Ahmad Al-Khatib";
+            $('inpCompany').placeholder = currentLang === 'ar' ? "مجموعة المطاعم المركزية" : "Central Restaurant Group";
+            renderHeroData();
+            updateROI();
+        }
+
+        function toggleLanguage() {
+            currentLang = currentLang === 'ar' ? 'en' : 'ar';
+            $('formError').classList.add('hidden');
+            applyLang();
+        }
+
+        function toggleMobileMenu() { $('mobileMenu').classList.toggle('hidden'); }
+
+        // ======= Demo form =======
+        function validContact(c) {
+            return /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(c) || c.replace(/\D/g, '').length >= 9;
+        }
+
+        function showFormError(key, withFallback) {
+            const box = $('formError');
+            box.textContent = I18N[currentLang][key];
+            box.classList.remove('hidden');
+            $('formFallback').classList.toggle('hidden', !withFallback);
+        }
+
+        async function handleDemoSubmit(e) {
+            e.preventDefault();
+            if (submitting) return;
+            const v = (id) => $(id).value.trim();
+            const name = v('inpName'), company = v('inpCompany'), contact = v('inpContact');
+            $('formFallback').classList.add('hidden');
+
+            if (!name || !company) return showFormError('err_fields', false);
+            if (!validContact(contact)) return showFormError('err_contact', false);
+            if (!$('inpConsent').checked) return showFormError('err_consent', false);
+            if ($('inpWebsite').value) {            // honeypot filled: pretend success, send nothing
+                $('formError').classList.add('hidden');
+                $('demoForm').classList.add('hidden'); $('demoSuccess').classList.remove('hidden');
+                return;
+            }
+            if (!LEAD_ENDPOINT) return showFormError('err_config', true);   // never fake a success
+
+            $('formError').classList.add('hidden');
+            submitting = true;
+            const btn = $('submitBtn');
+            btn.disabled = true; btn.textContent = I18N[currentLang].f_sending;
+            try {
+                const summary = "Landing page" + (lastCalc
+                    ? ` | Calculator (${lastCalc.sector}): scale ${lastCalc.scale}, est. ${lastCalc.annual.toLocaleString('en-US')} JOD/yr gross`
+                    : "");
+                const body = new URLSearchParams({
+                    name: name, company: company, sector: SECTOR_EN[$('inpSector').value], contact: contact,
+                    notes: v('inpNotes'), summary: summary, lang: currentLang, website: ""
+                });
+                const res = await fetch(LEAD_ENDPOINT, { method: 'POST', body: body });   // simple request, no preflight
+                const data = await res.json();
+                if (!data || data.ok !== true) throw new Error('rejected');
+                $('demoForm').classList.add('hidden');
+                $('demoSuccess').classList.remove('hidden');
+            } catch (err) {
+                showFormError('err_send', true);
+            } finally {
+                submitting = false;
+                btn.disabled = false; btn.textContent = I18N[currentLang].f_submit;
+            }
+        }
+
+        function resetDemoForm() {
+            $('demoForm').reset();
+            $('formError').classList.add('hidden');
+            $('formFallback').classList.add('hidden');
+            $('demoSuccess').classList.add('hidden');
+            $('demoForm').classList.remove('hidden');
+        }
+
+        // ======= Init =======
+        setCalcSector('logistics');
+        if (new URLSearchParams(location.search).get('lang') === 'en') toggleLanguage(); else applyLang();
+        switchHeroTab('logistics');
+    </script>
+</body>
+</html>
