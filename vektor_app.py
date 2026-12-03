@@ -1,6 +1,7 @@
 import csv
 import heapq
 import io
+import json
 import math
 import os
 import random
@@ -14,19 +15,283 @@ import plotly.express as px
 import plotly.graph_objects as go
 import streamlit as st
 
-# Neighbourhood centres in Amman (lat, lon)
-ZONES = {
-    "Abdoun": (31.9540, 35.8820),
-    "Shmeisani": (31.9650, 35.9060),
-    "Khalda": (31.9920, 35.8400),
-    "Jubeiha": (32.0155, 35.8960),
-    "Sweifieh": (31.9539, 35.8650),
-    "Dabouq": (31.9910, 35.8250),
+# Neighbourhood centres by country and city (lat, lon)
+COUNTRIES = {
+    "Jordan": {
+        "name": ("الأردن", "Jordan"),
+        "cities": {
+            "Amman": {
+                "name": ("عمّان", "Amman"),
+                "zones": {
+                    "Abdoun": ((31.9540, 35.8820), ("عبدون", "Abdoun")),
+                    "Shmeisani": ((31.9650, 35.9060), ("الشميساني", "Shmeisani")),
+                    "Khalda": ((31.9920, 35.8400), ("خلدا", "Khalda")),
+                    "Jubeiha": ((32.0155, 35.8960), ("الجبيهة", "Jubeiha")),
+                    "Sweifieh": ((31.9539, 35.8650), ("الصويفية", "Sweifieh")),
+                    "Dabouq": ((31.9910, 35.8250), ("دابوق", "Dabouq")),
+                },
+                "default_kitchen": "Sweifieh",
+            },
+            "Irbid": {
+                "name": ("إربد", "Irbid"),
+                "zones": {
+                    "Al Jamaa": ((32.5360, 35.8550), ("حي الجامعة", "Al Jamaa")),
+                    "Al Hussain": ((32.5560, 35.8500), ("الحي الشرقي / الحسين", "Al Hussain")),
+                    "Al Quds": ((32.5410, 35.8690), ("شارع القدس", "Al Quds")),
+                    "Al Barha": ((32.5620, 35.8400), ("البارحة", "Al Barha")),
+                    "Aydoun": ((32.5120, 35.8580), ("إيدون", "Aydoun")),
+                },
+                "default_kitchen": "Al Jamaa",
+            },
+            "Zarqa": {
+                "name": ("الزرقاء", "Zarqa"),
+                "zones": {
+                    "New Zarqa": ((32.0830, 36.0980), ("الزرقاء الجديدة", "New Zarqa")),
+                    "Al Russeifa": ((32.0180, 36.0460), ("الرصيفة", "Al Russeifa")),
+                    "Al Hashimiyah": ((32.1330, 36.1120), ("الهاشمية", "Al Hashimiyah")),
+                    "Al Ghuwairiyah": ((32.0650, 36.0920), ("الغويرية", "Al Ghuwairiyah")),
+                },
+                "default_kitchen": "New Zarqa",
+            },
+            "Aqaba": {
+                "name": ("العقبة", "Aqaba"),
+                "zones": {
+                    "Al Mahdood": ((29.5450, 35.0150), ("المحدود", "Al Mahdood")),
+                    "Al Alamiyah": ((29.5580, 35.0250), ("العالمية", "Al Alamiyah")),
+                    "Al Shati Aqaba": ((29.5260, 35.0020), ("الشاطئ", "Al Shati")),
+                    "Al Shalalah": ((29.5320, 35.0120), ("الشلالة", "Al Shalalah")),
+                },
+                "default_kitchen": "Al Shati Aqaba",
+            },
+        },
+    },
+    "Saudi Arabia": {
+        "name": ("المملكة العربية السعودية", "Saudi Arabia"),
+        "cities": {
+            "Riyadh": {
+                "name": ("الرياض", "Riyadh"),
+                "zones": {
+                    "Al Olaya": ((24.6867, 46.6873), ("العليا", "Al Olaya")),
+                    "Al Malqa": ((24.7945, 46.5855), ("الملقا", "Al Malqa")),
+                    "Al Yasmin": ((24.8169, 46.645), ("الياسمين", "Al Yasmin")),
+                    "Al Nakheel": ((24.7383, 46.6135), ("النخيل", "Al Nakheel")),
+                    "Al Sulaimaniyah": ((24.6983, 46.7053), ("السليمانية", "Al Sulaimaniyah")),
+                    "Hittin": ((24.7602, 46.5907), ("حطين", "Hittin")),
+                    "Al Rawdah Riyadh": ((24.7361, 46.7733), ("الروضة", "Al Rawdah")),
+                },
+                "default_kitchen": "Al Olaya",
+            },
+            "Jeddah": {
+                "name": ("جدة", "Jeddah"),
+                "zones": {
+                    "Al Rawdah": ((21.5568, 39.1533), ("الروضة", "Al Rawdah")),
+                    "Al Hamra": ((21.5198, 39.1561), ("الحمراء", "Al Hamra")),
+                    "Al Shati": ((21.6057, 39.1064), ("الشاطئ", "Al Shati")),
+                    "Al Salamah": ((21.5966, 39.1494), ("السلامة", "Al Salamah")),
+                    "Al Nahdah": ((21.6187, 39.1314), ("النهضة", "Al Nahdah")),
+                    "Al Zahra": ((21.5912, 39.1357), ("الزهراء", "Al Zahra")),
+                },
+                "default_kitchen": "Al Rawdah",
+            },
+            "Makkah": {
+                "name": ("مكة المكرمة", "Makkah"),
+                "zones": {
+                    "Al Aziziyah": ((21.4186, 39.8542), ("العزيزية", "Al Aziziyah")),
+                    "Al Shawqiyah": ((21.3869, 39.7956), ("الشوقية", "Al Shawqiyah")),
+                    "Al Awali": ((21.3103, 39.9348), ("العوالي", "Al Awali")),
+                    "Al Naseem Makkah": ((21.3841, 39.8672), ("النسيم", "Al Naseem")),
+                    "Al Zahir": ((21.4459, 39.7955), ("الزاهر", "Al Zahir")),
+                },
+                "default_kitchen": "Al Aziziyah",
+            },
+            "Madinah": {
+                "name": ("المدينة المنورة", "Madinah"),
+                "zones": {
+                    "Al Haram": ((24.4672, 39.6111), ("المنطقة المركزية", "Al Haram")),
+                    "Al Uyun": ((24.513, 39.5919), ("العيون", "Al Uyun")),
+                    "Quba": ((24.4390, 39.6170), ("قباء", "Quba")),
+                    "Al Azhari": ((24.4550, 39.5750), ("الأزهري", "Al Azhari")),
+                    "Sultana": ((24.4820, 39.5880), ("سلطانة", "Sultana")),
+                },
+                "default_kitchen": "Sultana",
+            },
+            "Dammam": {
+                "name": ("الدمام", "Dammam"),
+                "zones": {
+                    "Al Faisaliyah": ((26.3884, 50.0668), ("الفيصلية", "Al Faisaliyah")),
+                    "Al Shati Al Sharqi": ((26.4752, 50.1292), ("الشاطئ الشرقي", "Al Shati Al Sharqi")),
+                    "Al Murjan": ((26.4750, 50.1300), ("المرجان", "Al Murjan")),
+                    "Al Rakah": ((26.3550, 50.1850), ("الراكة", "Al Rakah")),
+                    "Al Mazruiyah": ((26.4434, 50.1237), ("المزروعية", "Al Mazruiyah")),
+                    "Uhud": ((26.4153, 50.0376), ("أحد", "Uhud")),
+                },
+                "default_kitchen": "Al Faisaliyah",
+            },
+            "Khobar": {
+                "name": ("الخبر", "Khobar"),
+                "zones": {
+                    "Al Ulaya Khobar": ((26.2987, 50.179), ("العليا", "Al Ulaya")),
+                    "Al Aqrabiyah": ((26.2981, 50.1897), ("العقربية", "Al Aqrabiyah")),
+                    "Al Corniche": ((26.3032, 50.224), ("الكورنيش", "Al Corniche")),
+                    "Al Thuqbah": ((26.273, 50.1915), ("الثقبة", "Al Thuqbah")),
+                    "Al Hizam Al Thahabi": ((26.3184, 50.2039), ("الحزام الذهبي", "Al Hizam Al Thahabi")),
+                },
+                "default_kitchen": "Al Ulaya Khobar",
+            },
+            "Dhahran": {
+                "name": ("الظهران", "Dhahran"),
+                "zones": {
+                    "Al Doha": ((26.3220, 50.1550), ("الدوحة", "Al Doha")),
+                    "Al Dana": ((26.3050, 50.1450), ("الدانة", "Al Dana")),
+                    "Al Qusoor": ((26.3477, 50.1508), ("القصور", "Al Qusoor")),
+                    "Al Jamiah": ((26.3426, 50.1267), ("الجامعة", "Al Jamiah")),
+                },
+                "default_kitchen": "Al Doha",
+            },
+            "Taif": {
+                "name": ("الطائف", "Taif"),
+                "zones": {
+                    "Al Hawiyah": ((21.4326, 40.4832), ("الحوية", "Al Hawiyah")),
+                    "Shihar": ((21.2529, 40.4132), ("شهار", "Shihar")),
+                    "Al Faisaliyah Taif": ((21.2975, 40.4191), ("الفيصلية", "Al Faisaliyah")),
+                    "Al Shifa": ((21.0706, 40.31), ("الشفا", "Al Shifa")),
+                    "Al Qamarah": ((21.2777, 40.429), ("القمرية", "Al Qamarah")),
+                },
+                "default_kitchen": "Shihar",
+            },
+            "Tabuk": {
+                "name": ("تبوك", "Tabuk"),
+                "zones": {
+                    "Al Muruj": ((28.4150, 36.5550), ("المروج", "Al Muruj")),
+                    "Al Worood": ((28.4136, 36.5777), ("الورود", "Al Worood")),
+                    "Al Sulaimaniyah Tabuk": ((28.4056, 36.5739), ("السليمانية", "Al Sulaimaniyah")),
+                    "Al Masif": ((28.4250, 36.5450), ("المصيف", "Al Masif")),
+                },
+                "default_kitchen": "Al Muruj",
+            },
+            "Abha": {
+                "name": ("أبها", "Abha"),
+                "zones": {
+                    "Al Mahalah": ((18.2450, 42.5550), ("المحالة", "Al Mahalah")),
+                    "Al Manhal": ((18.2218, 42.5137), ("المنهل", "Al Manhal")),
+                    "Al Rabwah Abha": ((18.2058, 42.5264), ("الربوة", "Al Rabwah")),
+                    "Al Sadd": ((18.2169, 42.4937), ("السد", "Al Sadd")),
+                },
+                "default_kitchen": "Al Manhal",
+            },
+            "Khamis Mushait": {
+                "name": ("خميس مشيط", "Khamis Mushait"),
+                "zones": {
+                    "Al Raqi": ((18.3253, 42.7516), ("الراقي", "Al Raqi")),
+                    "Al Hussam": ((18.3050, 42.7150), ("الحسام", "Al Hussam")),
+                    "Al Khaldiyah Khamis": ((18.3035, 42.7277), ("الخالدية", "Al Khaldiyah")),
+                    "Um Sarar": ((18.3250, 42.7450), ("أم سرار", "Um Sarar")),
+                },
+                "default_kitchen": "Al Raqi",
+            },
+            "Buraidah": {
+                "name": ("بريدة", "Buraidah"),
+                "zones": {
+                    "Al Iskan": ((26.3849, 43.9454), ("الإسكان", "Al Iskan")),
+                    "Al Safra": ((26.3673, 43.9505), ("الصفراء", "Al Safra")),
+                    "Al Nahdah Buraidah": ((26.4067, 43.9384), ("النهضة", "Al Nahdah")),
+                    "Al Rayyan Buraidah": ((26.3961, 43.9081), ("الريان", "Al Rayyan")),
+                },
+                "default_kitchen": "Al Iskan",
+            },
+            "Hail": {
+                "name": ("حائل", "Hail"),
+                "zones": {
+                    "Al Nuqrah": ((27.4691, 41.6667), ("النقرة", "Al Nuqrah")),
+                    "Al Jameyeen": ((27.5250, 41.7050), ("الجامعيين", "Al Jameyeen")),
+                    "Al Sababah": ((27.5207, 41.6461), ("الصبابة", "Al Sababah")),
+                    "Al Wusaita": ((27.517, 41.6723), ("الوسيطاء", "Al Wusaita")),
+                },
+                "default_kitchen": "Al Nuqrah",
+            },
+            "Al-Ahsa": {
+                "name": ("الأحساء (الهفوف)", "Al-Ahsa (Hofuf)"),
+                "zones": {
+                    "Al Hofuf": ((25.3650, 49.5850), ("الهفوف", "Al Hofuf")),
+                    "Al Mubarraz": ((25.4150, 49.5750), ("المبرز", "Al Mubarraz")),
+                    "Al Khalidiyah Ahsa": ((25.3393, 49.5848), ("الخالدية", "Al Khalidiyah")),
+                    "Al Sulaimaniyah Ahsa": ((25.378, 49.5987), ("السليمانية", "Al Sulaimaniyah")),
+                },
+                "default_kitchen": "Al Hofuf",
+            },
+            "Jubail": {
+                "name": ("الجبيل", "Jubail"),
+                "zones": {
+                    "Al Fanateer": ((27.1350, 49.5450), ("الفناتير", "Al Fanateer")),
+                    "Al Deffi": ((27.1150, 49.5250), ("الدفي", "Al Deffi")),
+                    "Jalmudah": ((27.1676, 49.5213), ("جلمودة", "Jalmudah")),
+                    "Al Huwailat": ((27.0996, 49.572), ("الحويلات", "Al Huwailat")),
+                },
+                "default_kitchen": "Al Fanateer",
+            },
+            "Yanbu": {
+                "name": ("ينبع", "Yanbu"),
+                "zones": {
+                    "Yanbu Al Sinaiyah": ((23.9950, 38.2250), ("ينبع الصناعية", "Yanbu Industrial")),
+                    "Al Bandariyah": ((24.0850, 38.0650), ("البندرية", "Al Bandariyah")),
+                    "Al Nakhil Yanbu": ((24.09, 38.1119), ("النخيل", "Al Nakhil")),
+                    "Al Shati Yanbu": ((24.0808, 38.0323), ("الشاطئ", "Al Shati")),
+                },
+                "default_kitchen": "Yanbu Al Sinaiyah",
+            },
+            "Jazan": {
+                "name": ("جازان", "Jazan"),
+                "zones": {
+                    "Al Rawdah Jazan": ((16.9123, 42.5742), ("الروضة", "Al Rawdah")),
+                    "Al Shati Jazan": ((16.9163, 42.5452), ("الشاطئ", "Al Shati")),
+                    "Al Suways": ((16.8604, 42.5984), ("السويس", "Al Suways")),
+                    "Al Safa Jazan": ((16.886, 42.566), ("الصفا", "Al Safa")),
+                },
+                "default_kitchen": "Al Rawdah Jazan",
+            },
+            "Najran": {
+                "name": ("نجران", "Najran"),
+                "zones": {
+                    "Al Faisaliyah Najran": ((17.5303, 44.2042), ("الفيصلية", "Al Faisaliyah")),
+                    "Al Fahd": ((17.5772, 44.2279), ("الفهد", "Al Fahd")),
+                    "Al Areesah": ((17.5568, 44.3044), ("العريسة", "Al Areesah")),
+                    "Al Athaybah": ((17.5693, 44.2485), ("الأثايبة", "Al Athaybah")),
+                },
+                "default_kitchen": "Al Faisaliyah Najran",
+            },
+            "Al-Baha": {
+                "name": ("الباحة", "Al-Baha"),
+                "zones": {
+                    "Al Zafir": ((20.0150, 41.4650), ("الظفير", "Al Zafir")),
+                    "Raghadan": ((20.0250, 41.4550), ("رغدان", "Raghadan")),
+                    "Bani Farwah": ((20.0050, 41.4750), ("بني فروة", "Bani Farwah")),
+                },
+                "default_kitchen": "Al Zafir",
+            },
+            "Sakaka": {
+                "name": ("سكاكا", "Sakaka"),
+                "zones": {
+                    "Al Aziziyah Sakaka": ((29.9481, 40.1863), ("العزيزية", "Al Aziziyah")),
+                    "Al Muhammadiyyah": ((29.9451, 40.1947), ("المحمدية", "Al Muhammadiyyah")),
+                    "Qara": ((29.9350, 40.2150), ("قارا", "Qara")),
+                },
+                "default_kitchen": "Al Aziziyah Sakaka",
+            },
+            "Arar": {
+                "name": ("عرعر", "Arar"),
+                "zones": {
+                    "Al Musa'idiyah": ((30.9728, 41.0066), ("المساعدية", "Al Musa'idiyah")),
+                    "Al Aziziyah Arar": ((30.9923, 41.0177), ("العزيزية", "Al Aziziyah")),
+                    "Al Jawharah Arar": ((30.9472, 41.0052), ("الجوهرة", "Al Jawharah")),
+                },
+                "default_kitchen": "Al Musa'idiyah",
+            },
+        },
+    },
 }
-ZONE_NAMES = {
-    "Abdoun": ("عبدون", "Abdoun"), "Shmeisani": ("الشميساني", "Shmeisani"), "Khalda": ("خلدا", "Khalda"),
-    "Jubeiha": ("الجبيهة", "Jubeiha"), "Sweifieh": ("الصويفية", "Sweifieh"), "Dabouq": ("دابوق", "Dabouq"),
-}
+CITIES = {city_id: city_data for country in COUNTRIES.values() for city_id, city_data in country["cities"].items()}
+ZONES = {z: data[0] for c in CITIES.values() for z, data in c["zones"].items()}
+ZONE_NAMES = {z: data[1] for c in CITIES.values() for z, data in c["zones"].items()}
 CURRENCIES = {"JOD": ("دينار أردني", "Jordanian dinar"), "SAR": ("ريال سعودي", "Saudi riyal"),
               "USD": ("دولار أمريكي", "US dollar")}
 SECTORS = {
@@ -62,9 +327,14 @@ TXT = {
     "speed": ("متوسط سرعة السائق (كم/س)", "Average driver speed (km/h)"),
     "service_min": ("زمن التسليم لكل محطة (دقيقة)", "Handover time per stop (min)"),
     "sla": ("SLA الموعود للتوصيل (دقيقة من لحظة الطلب)", "Promised delivery SLA (min from order time)"),
+    "sla_help": ("الافتراضي محسوب لهالمدينة: الوقت اللي بيحققه 80% من الطلبات بتشغيل تقليدي بدون نقص سائقين. استبدله بوعد التوصيل الفعلي للعميل.",
+                 "The default is computed for this city: the time 80% of orders meet in a traditional operation with no driver shortage. Replace it with the client's actual delivery promise."),
+    "zones_note": ("مواقع الأحياء مراكز تقريبية للأحياء، وليست عناوين دقيقة.", "Zone locations are approximate area centers, not exact addresses."),
     "n_sim": ("عدد الطلبات المتزامنة بالمحاكاة", "Simultaneous orders in simulation"),
     "drivers": ("السائقين المتاحين للدفعة (وقت الذروة)", "Drivers available for the batch (peak time)"),
-    "kitchen": ("موقع المطبخ", "Kitchen location"),
+    "country": ("الدولة", "Country"),
+    "city": ("المدينة", "City"),
+    "kitchen": ("موقع التحميل (Pick-up)", "Pick-up location"),
     "sb_med": ("🏥 إعدادات المستشفيات", "🏥 Healthcare settings"),
     "turnover_gap": ("وقت ضائع بين العمليات (%)", "Turnover gap between procedures (%)"),
     "util_uplift": ("رفع الإشغال المتوقع (نقطة مئوية)", "Expected utilization uplift (percentage points)"),
@@ -108,7 +378,7 @@ TXT = {
     "sim_toast": ("تم احتساب توزيع جديد!", "New dispatch calculated!"),
     "c_order": ("رقم الطلب", "Order"),
     "c_zone": ("المنطقة", "Zone"),
-    "c_ready": ("جهوزية المطبخ (دقيقة)", "Kitchen ready (min)"),
+    "c_ready": ("جهوزية الطلب (دقيقة)", "Order ready (min)"),
     "c_decision": ("قرار Vektor", "Vektor decision"),
     "c_eta_trad": ("ETA تقليدي (د)", "Traditional ETA (min)"),
     "c_eta_vek": ("ETA Vektor (د)", "Vektor ETA (min)"),
@@ -136,18 +406,18 @@ TXT = {
               "and a maximum hold of {w} minutes for batching."),
     "compare_note": ("للمقارنة: افتراض التوفير المالي بالقائمة الجانبية {e:.0%}.",
                      "For comparison: the financial savings assumption in the sidebar is {e:.0%}."),
-    "queue_note": ("⏳ {r} رحلة مقابل {d} سائق: الرحلات الزائدة بتنتظر أول سائق بيرجع للمطبخ (التقليدي: {n} رحلة بنفس السائقين).",
-                   "⏳ {r} trips for {d} drivers: extra trips wait for the first driver to return to the kitchen "
+    "queue_note": ("⏳ {r} رحلة مقابل {d} سائق: الرحلات الزائدة بتنتظر أول سائق بيرجع لموقع التحميل (التقليدي: {n} رحلة بنفس السائقين).",
+                   "⏳ {r} trips for {d} drivers: extra trips wait for the first driver to return to the pick-up point "
                    "(traditional: {n} trips with the same drivers)."),
-    "kitchen_name": ("المطبخ", "Kitchen"),
-    "kitchen_label": ("🍳 المطبخ", "🍳 Kitchen"),
-    "back_kitchen": ("عودة للمطبخ", "Back to kitchen"),
+    "kitchen_name": ("موقع التحميل (Pick-up)", "Pick-up Point"),
+    "kitchen_label": ("📍 موقع التحميل (Pick-up)", "📍 Pick-up"),
+    "back_kitchen": ("عودة لموقع التحميل", "Back to pick-up"),
     "trip_name": ("رحلة #{n}", "Trip #{n}"),
     "hover": ("{o} · {z} · {e} د", "{o} · {z} · {e} min"),
     "map_note": ("المسافات = خط مستقيم × 1.3 كتقدير للطرق، وخطوط الخريطة مستقيمة مش مسارات فعلية. "
-                 "الطابور مُنمذج: كل سائق لازم يرجع للمطبخ قبل ما ياخد رحلة جديدة.",
+                 "الطابور مُنمذج: كل سائق لازم يرجع لموقع التحميل قبل ما ياخد رحلة جديدة.",
                  "Distances = straight line × 1.3 as a road estimate; map lines are straight, not actual road paths. "
-                 "The queue is modeled: every driver must return to the kitchen before taking a new trip."),
+                 "The queue is modeled: every driver must return to the pick-up point before taking a new trip."),
     "orders_exp": ("📋 جدول تفاصيل الطلبات وقرارات التوزيع", "📋 Detailed orders & dispatch table"),
     "trips_exp": ("🛣️ ملخص الرحلات", "🛣️ Trip summary"),
     "t_trip": ("رحلة", "Trip"),
@@ -189,14 +459,14 @@ TXT = {
     "up_truncated": ("الملف فيه {total} طلب، استخدمنا أول {max} فقط.", "The file has {total} orders; only the first {max} were used."),
     "up_ready_def": ("وقت الجهوزية ناقص أو غير صالح لـ {n} طلب، فاستُخدمت القيمة {d} دقيقة.",
                      "Ready time was missing or invalid for {n} orders; {d} min was used."),
-    "up_far": ("بعض الطلبات أبعد من 100 كم عن المطبخ. تأكد من الإحداثيات.",
-               "Some orders are more than 100 km from the kitchen. Check the coordinates."),
+    "up_far": ("بعض الطلبات أبعد من 100 كم عن موقع التحميل. تأكد من الإحداثيات.",
+               "Some orders are more than 100 km from the pick-up location. Check the coordinates."),
     "up_few": ("مع {n} طلب فقط، كل طلب بيحرّك النسبة {p:.0f} نقطة، فالأرقام تقريبية. استخدم ملف أكبر (30+ طلب) لنتائج أوثق.",
                "With only {n} orders, each order moves the percentage by {p:.0f} points, so the figures are rough. "
                "Use a larger file (30+ orders) for more reliable results."),
-    "k_custom": ("موقع مطبخ مخصص (إحداثيات)", "Custom kitchen location (coordinates)"),
-    "k_lat": ("خط عرض المطبخ (lat)", "Kitchen latitude"),
-    "k_lon": ("خط طول المطبخ (lon)", "Kitchen longitude"),
+    "k_custom": ("موقع تحميل مخصص (إحداثيات)", "Custom pick-up location (coordinates)"),
+    "k_lat": ("خط عرض موقع التحميل (lat)", "Pick-up latitude"),
+    "k_lon": ("خط طول موقع التحميل (lon)", "Pick-up longitude"),
     "q_km_one": ("توفير المسافة", "Distance savings"),
     "pitch_client": ("💬 صياغة العرض (على بيانات ملفك، {n} طلب مقابل {d} سائق): توفير {km:.0%} من كيلومترات التوصيل، "
                      "مع التزام {v:.0%} من الطلبات بوعد {sla} دقيقة (التشغيل التقليدي: {t:.0%})، "
@@ -323,62 +593,6 @@ if "seed" not in st.session_state:
     st.session_state.seed = 42
 
 # ---------- Clean, Collapsible Sidebar ----------
-with st.sidebar:
-    st.markdown("## ⚡ VEKTOR AI")
-    st.caption("V-OS: Decision Intelligence Operating System")
-    curr = st.selectbox(t("currency"), list(CURRENCIES), key="currency",
-                        format_func=lambda c: f"{c} ({CURRENCIES[c][LI]})")
-    st.divider()
-    st.markdown(t("assump_h"))
-    st.caption(t("assump_note"))
-
-    with st.expander(t("sb_log"), expanded=False):
-        eff_gain = st.slider(t("eff_gain"), 5, 40, 22, key="eff_gain") / 100
-        driver_save = st.slider(t("driver_save"), 0, 40, 16, key="driver_save") / 100
-        max_batch = st.slider(t("max_batch"), 1, 5, 2, key="max_batch")
-        batch_window = st.slider(t("batch_window"), 2, 15, 4, key="batch_window")
-        merge_radius = st.slider(t("merge_radius"), 0.5, 6.0, 2.0, 0.5, key="merge_radius")
-        speed = st.slider(t("speed"), 15, 50, 25, key="speed")
-        service_min = st.slider(t("service_min"), 1, 10, 3, key="service_min")
-        sla = st.slider(t("sla"), 20, 60, 35, key="sla")
-        n_sim = st.slider(t("n_sim"), 6, 40, 12, key="n_sim")
-        drivers = st.slider(t("drivers"), 1, 40, 5, key="drivers")
-        kitchen = st.selectbox(t("kitchen"), list(ZONES), index=4, key="kitchen", format_func=zn)
-
-    with st.expander(t("sb_med"), expanded=False):
-        turnover_gap = st.slider(t("turnover_gap"), 5, 25, 12, key="turnover_gap")
-        util_uplift = st.slider(t("util_uplift"), 5, 30, 12, key="util_uplift")
-        util_cap = st.slider(t("util_cap"), 80, 98, 94, key="util_cap")
-
-    with st.expander(t("sb_cost"), expanded=False):
-        setup_log = st.number_input(t("setup_log", c=curr), min_value=0, value=3000, step=500, key="setup_log")
-        fee_log = st.number_input(t("fee_log", c=curr), min_value=0, value=800, step=100, key="fee_log")
-        setup_med = st.number_input(t("setup_med", c=curr), min_value=0, value=6000, step=500, key="setup_med")
-        fee_med = st.number_input(t("fee_med", c=curr), min_value=0, value=2500, step=100, key="fee_med")
-        setup_bus = st.number_input(t("setup_bus", c=curr), min_value=0, value=4000, step=500, key="setup_bus")
-        fee_bus = st.number_input(t("fee_bus", c=curr), min_value=0, value=1000, step=100, key="fee_bus")
-        ramp_months = st.slider(t("ramp"), 0, 6, 2, key="ramp_months")
-
-    st.divider()
-    st.info(t("about"))
-
-try:
-    if st.secrets.get("debug", False):
-        _ch = [n for n, k in (("sheet", "leads"), ("email", "smtp")) if k in st.secrets]
-        st.sidebar.caption(t("debug", ch=", ".join(_ch) if _ch else t("debug_none")))
-except Exception:
-    pass
-
-
-def roi_block(gross_monthly: float, fee: float, setup: float):
-    live = max(12 - ramp_months, 0)
-    net_monthly = gross_monthly - fee
-    invest = setup + fee * live
-    roi = (net_monthly * live - setup) / invest * 100 if invest > 0 else 0
-    payback = ramp_months + setup / net_monthly if net_monthly > 0 else None
-    return net_monthly, roi, payback
-
-
 def run_engine(order_ids, zone, pts, ready, kit, max_batch, batch_window, merge_radius, speed, service_min, drivers):
     n = len(pts)
     trad_d = [road_km(kit, p) for p in pts]
@@ -431,16 +645,17 @@ def run_engine(order_ids, zone, pts, ready, kit, max_batch, batch_window, merge_
                 eta_v=eta_v, routes=routes, trip_rows=trip_rows, vek_km=vek_km, trad_d=trad_d, trad_eta=trad_eta)
 
 
-def core_sim(seed, n, kitchen, max_batch, batch_window, merge_radius, speed, service_min, drivers):
+def core_sim(seed, n, city, kit_coords, max_batch, batch_window, merge_radius, speed, service_min, drivers):
     rng = random.Random(seed)
+    city_z = list(CITIES[city]["zones"].keys())
     zone, pts, ready = [], [], []
     for _ in range(n):
-        z = rng.choice(list(ZONES))
+        z = rng.choice(city_z)
         lat0, lon0 = ZONES[z]
         zone.append(z)
         ready.append(rng.randint(8, 22))
         pts.append((lat0 + rng.uniform(-0.004, 0.004), lon0 + rng.uniform(-0.004, 0.004)))
-    return run_engine([f"ORD-{101 + i}" for i in range(n)], zone, pts, ready, ZONES[kitchen],
+    return run_engine([f"ORD-{101 + i}" for i in range(n)], zone, pts, ready, kit_coords,
                       max_batch, batch_window, merge_radius, speed, service_min, drivers)
 
 
@@ -448,10 +663,10 @@ MC_RUNS = 200
 
 
 @st.cache_data(show_spinner=False)
-def mc_summary(n, kitchen, max_batch, batch_window, merge_radius, speed, service_min, sla, drivers):
+def mc_summary(n, city, kit_coords, max_batch, batch_window, merge_radius, speed, service_min, sla, drivers):
     ks, ok_t, ok_v, eta_t, eta_v, total = [], 0, 0, 0.0, 0.0, 0
     for s in range(MC_RUNS):
-        r = core_sim(10_000 + s, n, kitchen, max_batch, batch_window, merge_radius, speed, service_min, drivers)
+        r = core_sim(10_000 + s, n, city, kit_coords, max_batch, batch_window, merge_radius, speed, service_min, drivers)
         ks.append(1 - r["vek_km"] / max(2 * sum(r["trad_d"]), 1e-9))
         for i in range(n):
             ok_t += r["ready"][i] + r["trad_eta"][i] <= sla
@@ -462,12 +677,95 @@ def mc_summary(n, kitchen, max_batch, batch_window, merge_radius, speed, service
     return dict(km_save=sum(ks) / len(ks), sla_trad=ok_t / total, sla_vek=ok_v / total,
                 eta_trad=eta_t / total, eta_vek=eta_v / total)
 
+@st.cache_data(show_spinner=False)
+def default_sla(city, kit_coords, runs=120, n=12):
+    """Default delivery promise for a city: the time an UNCONSTRAINED traditional operation (a driver for every order)
+    meets for 80% of orders, rounded up to 5 minutes. Replace it with the client's real promise."""
+    vals = []
+    for s in range(runs):
+        r = core_sim(10_000 + s, n, city, kit_coords, 2, 4, 2.0, 25, 3, n)
+        vals += [r["ready"][i] + r["trad_eta"][i] for i in range(n)]
+    vals.sort()
+    return int(min(90, max(20, math.ceil(vals[int(0.8 * (len(vals) - 1))] / 5.0) * 5)))
+
+
+with st.sidebar:
+    st.markdown("## ⚡ VEKTOR AI")
+    st.caption("V-OS: Decision Intelligence Operating System")
+    curr = st.selectbox(t("currency"), list(CURRENCIES), key="currency",
+                        format_func=lambda c: f"{c} ({CURRENCIES[c][LI]})")
+    st.divider()
+    st.markdown(t("assump_h"))
+    st.caption(t("assump_note"))
+
+    with st.expander(t("sb_log"), expanded=False):
+        eff_gain = st.slider(t("eff_gain"), 5, 40, 22, key="eff_gain") / 100
+        driver_save = st.slider(t("driver_save"), 0, 40, 16, key="driver_save") / 100
+        max_batch = st.slider(t("max_batch"), 1, 5, 2, key="max_batch")
+        batch_window = st.slider(t("batch_window"), 2, 15, 4, key="batch_window")
+        merge_radius = st.slider(t("merge_radius"), 0.5, 6.0, 2.0, 0.5, key="merge_radius")
+        speed = st.slider(t("speed"), 15, 50, 25, key="speed")
+        service_min = st.slider(t("service_min"), 1, 10, 3, key="service_min")
+        n_sim = st.slider(t("n_sim"), 6, 40, 12, key="n_sim")
+        drivers = st.slider(t("drivers"), 1, 40, 5, key="drivers")
+        country = st.selectbox(t("country"), list(COUNTRIES), index=0, key="country", format_func=lambda c: COUNTRIES[c]["name"][LI])
+        country_cities = list(COUNTRIES[country]["cities"].keys())
+        city = st.selectbox(t("city"), country_cities, index=0, key=f"city_{country}", format_func=lambda c: COUNTRIES[country]["cities"][c]["name"][LI])
+        city_zones = list(COUNTRIES[country]["cities"][city]["zones"].keys())
+        default_k_idx = city_zones.index(COUNTRIES[country]["cities"][city]["default_kitchen"])
+        kitchen = st.selectbox(t("kitchen"), city_zones, index=default_k_idx, key=f"kitchen_{country}_{city}", format_func=zn)
+        kit_coords = ZONES[kitchen]
+        if st.checkbox(t("k_custom"), key="k_custom_sb"):
+            k1, k2 = st.columns(2)
+            kit_coords = (
+                k1.number_input(t("k_lat"), -90.0, 90.0, float(kit_coords[0]), 0.0001, format="%.5f", key=f"k_lat_sb_{kitchen}"),
+                k2.number_input(t("k_lon"), -180.0, 180.0, float(kit_coords[1]), 0.0001, format="%.5f", key=f"k_lon_sb_{kitchen}"),
+            )
+        sla = st.slider(t("sla"), 20, 90, default_sla(city, tuple(kit_coords)), key=f"sla_{city}", help=t("sla_help"))
+
+    with st.expander(t("sb_med"), expanded=False):
+        turnover_gap = st.slider(t("turnover_gap"), 5, 25, 12, key="turnover_gap")
+        util_uplift = st.slider(t("util_uplift"), 5, 30, 12, key="util_uplift")
+        util_cap = st.slider(t("util_cap"), 80, 98, 94, key="util_cap")
+
+    with st.expander(t("sb_cost"), expanded=False):
+        setup_log = st.number_input(t("setup_log", c=curr), min_value=0, value=3000, step=500, key="setup_log")
+        fee_log = st.number_input(t("fee_log", c=curr), min_value=0, value=800, step=100, key="fee_log")
+        setup_med = st.number_input(t("setup_med", c=curr), min_value=0, value=6000, step=500, key="setup_med")
+        fee_med = st.number_input(t("fee_med", c=curr), min_value=0, value=2500, step=100, key="fee_med")
+        setup_bus = st.number_input(t("setup_bus", c=curr), min_value=0, value=4000, step=500, key="setup_bus")
+        fee_bus = st.number_input(t("fee_bus", c=curr), min_value=0, value=1000, step=100, key="fee_bus")
+        ramp_months = st.slider(t("ramp"), 0, 6, 2, key="ramp_months")
+
+    st.divider()
+    st.info(t("about"))
+
+try:
+    if st.secrets.get("debug", False):
+        _ch = [n for n, k in (("sheet", "leads"), ("email", "smtp")) if k in st.secrets]
+        st.sidebar.caption(t("debug", ch=", ".join(_ch) if _ch else t("debug_none")))
+except Exception:
+    pass
+
+
+def roi_block(gross_monthly: float, fee: float, setup: float):
+    live = max(12 - ramp_months, 0)
+    net_monthly = gross_monthly - fee
+    invest = setup + fee * live
+    roi = (net_monthly * live - setup) / invest * 100 if invest > 0 else 0
+    payback = ramp_months + setup / net_monthly if net_monthly > 0 else None
+    return net_monthly, roi, payback
+
 
 # ---------- Upload helpers ----------
-ZONE_LOOKUP = {}
-for _zid, (_ar, _en) in ZONE_NAMES.items():
-    ZONE_LOOKUP[_ar] = _zid
-    ZONE_LOOKUP[_en.lower()] = _zid
+def zone_lookup(city_id):
+    """Zone names (Arabic, English, id) -> zone id, for ONE city. Names repeat across cities, so never match globally."""
+    lk = {}
+    for zid, (_xy, (ar, en)) in CITIES[city_id]["zones"].items():
+        lk[ar] = zid
+        lk[en.lower()] = zid
+        lk[zid.lower()] = zid
+    return lk
 COL_ALIASES = {"order_id": ["order_id", "order", "id"], "zone": ["zone", "area"], "lat": ["lat", "latitude"],
                "lon": ["lon", "lng", "long", "longitude"], "ready": ["ready_min", "ready"]}
 MAX_UPLOAD_ROWS = 1000
@@ -500,7 +798,7 @@ def read_table(f):
         return None, "up_err_read"
 
 
-def parse_orders(f, kit):
+def parse_orders(f, kit, city_id):
     df, err = read_table(f)
     if err:
         return None, [], err
@@ -522,6 +820,7 @@ def parse_orders(f, kit):
         df = df.head(MAX_UPLOAD_ROWS)
     df = df.reset_index(drop=True)
 
+    lookup = zone_lookup(city_id)
     rng = random.Random(42)
     ids, zones, pts, ready = [], [], [], []
     dropped = zone_only = ready_bad = 0
@@ -533,9 +832,9 @@ def parse_orders(f, kit):
             lat, lon = pd.to_numeric(r[c_lat], errors="coerce"), pd.to_numeric(r[c_lon], errors="coerce")
         if pd.notna(lat) and pd.notna(lon) and -90 <= lat <= 90 and -180 <= lon <= 180:
             pt = (float(lat), float(lon))
-            label = ZONE_LOOKUP.get(zone_txt.lower(), zone_txt or "—")
-        elif zone_txt.lower() in ZONE_LOOKUP:
-            label = ZONE_LOOKUP[zone_txt.lower()]
+            label = lookup.get(zone_txt.lower(), lookup.get(zone_txt, zone_txt or "—"))
+        elif zone_txt.lower() in lookup or zone_txt in lookup:
+            label = lookup.get(zone_txt.lower(), lookup.get(zone_txt))
             lat0, lon0 = ZONES[label]
             pt = (lat0 + rng.uniform(-0.004, 0.004), lon0 + rng.uniform(-0.004, 0.004))
             zone_only += 1
@@ -572,14 +871,10 @@ def upload_panel():
         f = st.file_uploader(t("up_lbl"), type=["csv", "xlsx"], key="orders_file")
     with c_dl:
         st.download_button(t("dl_tpl"), SAMPLE_CSV, "vektor_sample_orders.csv", "text/csv")
-    kit = ZONES[kitchen]
-    if st.checkbox(t("k_custom"), key="k_custom"):
-        k1, k2 = st.columns(2)
-        kit = (k1.number_input(t("k_lat"), -90.0, 90.0, float(kit[0]), 0.001, format="%.5f", key="k_lat"),
-               k2.number_input(t("k_lon"), -180.0, 180.0, float(kit[1]), 0.001, format="%.5f", key="k_lon"))
+    kit = kit_coords
     if f is None:
         return None
-    parsed, notes, err = parse_orders(f, kit)
+    parsed, notes, err = parse_orders(f, kit, city)
     if err:
         st.error(t(err))
         return None
@@ -661,6 +956,7 @@ def show_results(res, upload):
         margin=dict(l=0, r=0, t=0, b=0), height=460, legend=dict(orientation="h"))
     st.plotly_chart(fig_map, width="stretch")
     st.caption(t("map_note"))
+    st.caption(t("zones_note"))
 
     with st.expander(t("orders_exp"), expanded=False):
         st.dataframe(table, width="stretch", hide_index=True)
@@ -697,7 +993,7 @@ with tab1:
 
     new_cost = cost_per_order * (1 - eff_gain)
     monthly_savings = daily_orders * (cost_per_order - new_cost) * 30
-    mc = mc_summary(n_sim, kitchen, max_batch, batch_window, merge_radius, speed, service_min, sla, drivers)
+    mc = mc_summary(n_sim, city, kit_coords, max_batch, batch_window, merge_radius, speed, service_min, sla, drivers)
     new_late = max(0.0, round(late_rate + (mc["sla_trad"] - mc["sla_vek"]) * 100, 1))
     saved_drivers = int(num_drivers * driver_save)
     net_m, roi, payback = roi_block(monthly_savings, fee_log, setup_log)
@@ -731,7 +1027,7 @@ with tab1:
             if st.button(t("sim_btn")):
                 st.session_state.seed = random.randint(1, 10_000)
                 st.toast(t("sim_toast"), icon="⚡")
-            show_results(core_sim(st.session_state.seed, n_sim, kitchen, max_batch, batch_window, merge_radius,
+            show_results(core_sim(st.session_state.seed, n_sim, city, kit_coords, max_batch, batch_window, merge_radius,
                                   speed, service_min, drivers), upload=False)
         else:
             up_res = upload_panel()
@@ -863,6 +1159,7 @@ with tab3:
 # =====================================================
 # Lead capture
 # =====================================================
+DEFAULT_LEAD_ENDPOINT = "https://script.google.com/macros/s/AKfycbxyKSHtXFbHz1LWj0pW3CrW8wYsMIaPBhRpHvcDK1TPvFyx8lOp9AylrUmRpwAnIAak/exec"
 LEAD_FIELDS = ["الوقت", "الاسم", "الشركة", "القطاع", "التواصل", "ملاحظات", "ملخص المحاكاة", "اللغة"]
 EMAIL_RE = re.compile(r"[^@\s]+@[^@\s]+\.[^@\s]+")
 
@@ -896,10 +1193,11 @@ def save_lead(lead: dict) -> list:
     try:
         import urllib.request
         import urllib.parse
-        endpoint = st.secrets.get("leads", {}).get(
-            "endpoint",
-            "https://script.google.com/macros/s/AKfycbxyKSHtXFbHz1LWj0pW3CrW8wYsMIaPBhRpHvcDK1TPvFyx8lOp9AylrUmRpwAnIAak/exec",
-        )
+        endpoint = DEFAULT_LEAD_ENDPOINT
+        try:  # st.secrets raises when no secrets file exists at all, which must not disable the default endpoint
+            endpoint = st.secrets["leads"]["endpoint"]
+        except Exception:
+            pass
         payload = urllib.parse.urlencode({
             "name": lead["الاسم"],
             "company": lead["الشركة"],
@@ -912,8 +1210,11 @@ def save_lead(lead: dict) -> list:
         }).encode("utf-8")
         req = urllib.request.Request(endpoint, data=payload, method="POST")
         with urllib.request.urlopen(req, timeout=10) as resp:
-            if resp.status == 200:
+            reply = json.loads(resp.read().decode("utf-8") or "{}")
+            if resp.status == 200 and reply.get("ok") is True:   # the script answers 200 even when it rejects the lead
                 done.append("sheet")
+            else:
+                print("[LEAD] sheet endpoint rejected the lead:", reply)
     except Exception as e:
         print("[LEAD] sheet failed:", e)
     try:
